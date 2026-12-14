@@ -44,9 +44,11 @@ test('live tiles: load pages, follow the canvas, open links as tiles', async () 
   await page.keyboard.down('Control');
   await page.mouse.wheel(0, 300);
   await page.keyboard.up('Control');
-  const zoomText = (await page.locator('.toolbar__zoom').textContent()) ?? '';
-  const zoom = Number.parseInt(zoomText, 10) / 100;
-  expect(zoom).toBeLessThan(1);
+  const zoomPercent = async () =>
+    Number.parseInt((await page.locator('.toolbar__zoom').textContent()) ?? '', 10);
+  // Wheel events can arrive a little later than the call returns (seen on macOS runners).
+  await expect.poll(zoomPercent).toBeLessThan(100);
+  const zoom = (await zoomPercent()) / 100;
   await expect
     .poll(async () => (await nativeViews(app))[0]?.zoomFactor ?? 0)
     .toBeCloseTo(Math.max(zoom, 0.25), 1);

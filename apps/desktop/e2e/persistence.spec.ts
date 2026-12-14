@@ -31,9 +31,12 @@ test('persistence: tiles, trails, camera, snapshots, scroll and window survive a
 
   // First run: build a small board.
   let { app, page } = await launchApp(env);
-  await app.evaluate(({ BrowserWindow }) =>
-    BrowserWindow.getAllWindows()[0]?.setBounds({ x: 60, y: 40, width: 1100, height: 640 }),
-  );
+  // Move and resize the window. Small CI screens may clamp it, so remember what it became.
+  const windowBefore = await app.evaluate(({ BrowserWindow }) => {
+    const [window] = BrowserWindow.getAllWindows();
+    window?.setBounds({ x: 60, y: 40, width: 900, height: 600 });
+    return window?.getNormalBounds();
+  });
   await page.mouse.dblclick(320, 340);
   const input = page.locator('.tile__input');
   await input.fill(`${origin}/long`);
@@ -114,7 +117,7 @@ test('persistence: tiles, trails, camera, snapshots, scroll and window survive a
   const bounds = await app.evaluate(({ BrowserWindow }) =>
     BrowserWindow.getAllWindows()[0]?.getNormalBounds(),
   );
-  expect(bounds).toMatchObject({ x: 60, y: 40, width: 1100, height: 640 });
+  expect(bounds).toEqual(windowBefore);
 
   // Deleting a tile removes it for good.
   await page.locator(`[data-label-for="${childId}"]`).click();
