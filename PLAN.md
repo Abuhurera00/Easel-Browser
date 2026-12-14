@@ -18,14 +18,20 @@ Not an AI browser. Fast, local-first, private, hackable.
 
 - Infinite canvas: pan (space+drag / middle mouse / trackpad), zoom (ctrl+wheel / pinch), zoom-to-fit, zoom-to-tile
 - Tiles = web pages: create, move, resize, close, duplicate
-- Per-tile address bar, back/forward/reload, favicon + title
+- Tile label floats above the tile: favicon, title, domain. Hover/selected shows back, forward, reload, focus and a "..." menu. No heavy chrome around the page
+- Link trails: opening a link (middle-click, ctrl-click, `target=_blank`) creates a child tile beside its parent, joined by a curved connector. Browsing builds a visible map of where you came from
+- Smart tile sizing: new tiles take a size that fits the content (image aspect ratio, phone-width preset for mobile-style sites, desktop preset otherwise)
+- Pages stay readable while zoomed out (live page scaled with `setZoomFactor` down to ~40%, snapshot below that)
 - Focus mode: double-click a tile to fill the window, Esc to return to canvas
-- Live/snapshot swap: live page when readable, screenshot when zoomed out or offscreen
+- Live/snapshot swap: live page when readable, screenshot when zoomed out further or offscreen
 - Tile hibernation: offscreen tiles unloaded after N seconds, restored on approach
-- Multiple canvases ("boards"), sidebar to switch
-- Autosave + restore everything on restart (positions, URLs, scroll position, zoom)
+- Spaces: multiple canvases, switched from a compact pill at the top. Each space has a name, an emoji icon and its own canvas color, so you always know where you are
+- Tile rail: slim vertical strip on the left listing the current space's tiles by favicon. Click to fly to a tile
+- Hovered-link URL shown in a small status line, bottom-right
+- Autosave + restore everything on restart (positions, URLs, scroll position, zoom, links)
 - Downloads, basic find-in-page, devtools per tile
-- Keyboard: new tile (Ctrl+T), close (Ctrl+W), command palette (Ctrl+K), jump between tiles (Tab / arrows)
+- Command palette (Ctrl+K): type to search open tiles and history across spaces, with a live preview of the highlighted result; Enter flies to the tile or opens a new one
+- Keyboard: new tile (Ctrl+T), close (Ctrl+W), jump between tiles (Tab / arrows)
 
 ### v0.2 - "manageable"
 
@@ -34,7 +40,7 @@ Not an AI browser. Fast, local-first, private, hackable.
 - Global search across all tiles on all boards (title, URL, page text snapshot)
 - Sticky notes + text labels + arrows on canvas
 - Snap / auto-arrange (grid, stack, cluster by domain)
-- Open link behavior: new tile placed next to parent, connected by optional link line
+- Auto-arrange a link trail as a tidy tree; collapse/expand a trail
 - Session/profile isolation per board (separate cookies, e.g. work vs personal)
 - History + bookmarks (bookmark = saved tile/frame)
 
@@ -55,17 +61,17 @@ Not an AI browser. Fast, local-first, private, hackable.
 
 ## 3. Tech Stack Decision
 
-| Layer                                  | Choice                                                      | Why                                                                                                                                                               |
-| -------------------------------------- | ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Shell / engine                         | **Electron** (Chromium)                                     | Many live pages in one window via `WebContentsView`, `capturePage()` for snapshots, session partitions, extension support, same engine on Windows + macOS + Linux |
-| Language                               | **TypeScript** everywhere                                   | One language for main process + UI, largest contributor pool for an open-source project                                                                           |
-| Canvas UI                              | **React** + custom pan/zoom renderer (DOM + CSS transforms) | Full control, no license issues. Avoid tldraw (license)                                                                                                           |
-| State                                  | Zustand                                                     | Small, simple                                                                                                                                                     |
-| Storage                                | SQLite via `better-sqlite3`                                 | Boards, tiles, history, search index (FTS5)                                                                                                                       |
-| Native heavy lifting (optional, later) | **Rust** via `napi-rs`                                      | Search indexing, thumbnail compression, layout algorithms. Rust where it actually helps                                                                           |
-| Build                                  | Vite + electron-vite, electron-builder                      | Fast dev loop, installers (NSIS/MSI, DMG)                                                                                                                         |
-| Tests                                  | Vitest (unit), Playwright for Electron (e2e)                |                                                                                                                                                                   |
-| Lint/format                            | ESLint + Prettier, TypeScript strict                        |                                                                                                                                                                   |
+| Layer                                  | Choice                                                                   | Why                                                                                                                                                               |
+| -------------------------------------- | ------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Shell / engine                         | **Electron** (Chromium)                                                  | Many live pages in one window via `WebContentsView`, `capturePage()` for snapshots, session partitions, extension support, same engine on Windows + macOS + Linux |
+| Language                               | **TypeScript** everywhere                                                | One language for main process + UI, largest contributor pool for an open-source project                                                                           |
+| Canvas UI                              | **React** + custom pan/zoom renderer (DOM + CSS transforms)              | Full control, no license issues. Avoid tldraw (license)                                                                                                           |
+| State                                  | Pure reducer in `canvas-core` + React `useReducer` (Zustand if it grows) | Testable without a DOM                                                                                                                                            |
+| Storage                                | SQLite via `better-sqlite3`                                              | Boards, tiles, history, search index (FTS5)                                                                                                                       |
+| Native heavy lifting (optional, later) | **Rust** via `napi-rs`                                                   | Search indexing, thumbnail compression, layout algorithms. Rust where it actually helps                                                                           |
+| Build                                  | Vite + electron-vite, electron-builder                                   | Fast dev loop, installers (NSIS/MSI, DMG)                                                                                                                         |
+| Tests                                  | Vitest (unit), Playwright for Electron (e2e)                             |                                                                                                                                                                   |
+| Lint/format                            | ESLint + Prettier, TypeScript strict                                     |                                                                                                                                                                   |
 
 ### Why not Tauri (Rust) for v1
 
