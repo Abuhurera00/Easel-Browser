@@ -1,6 +1,7 @@
 import { memo } from 'react';
 import { canvasToScreen, type Camera, type Tile } from '@easel/canvas-core';
 import type { TilePageState } from '../../shared/ipc';
+import { Favicon } from './Favicon';
 
 interface TileLabelsProps {
   camera: Camera;
@@ -36,11 +37,11 @@ export const TileLabels = memo(function TileLabels({ camera, tiles, pages }: Til
             title="Drag to move, double-click to focus"
             style={{ transform: `translate(${origin.x}px, ${origin.y - 26}px)`, maxWidth: width }}
           >
-            {(page?.faviconUrl ?? tile.faviconUrl) ? (
-              <img className="tile-label__icon" src={page?.faviconUrl ?? tile.faviconUrl} alt="" />
-            ) : (
-              <span className="tile-label__icon tile-label__icon--empty" />
-            )}
+            <Favicon
+              src={page?.faviconUrl ?? tile.faviconUrl}
+              className="tile-label__icon"
+              fallback={<span className="tile-label__icon tile-label__icon--empty" />}
+            />
             <span className="tile-label__title">{title}</span>
             {host && <span className="tile-label__host">{host}</span>}
             {page?.loading && <span className="tile-label__spinner" aria-label="Loading" />}

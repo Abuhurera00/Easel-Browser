@@ -89,6 +89,49 @@ describe('Store', () => {
     store.close();
   });
 
+  it('manages spaces: list, create, rename, recolor, delete with their tiles', () => {
+    const store = new Store(':memory:');
+    expect(store.listSpaces()).toEqual([{ id: 'default', name: 'Home', color: 'cobalt' }]);
+
+    const work = store.createSpace('Work', 'green');
+    store.renameSpace(work.id, 'Work stuff');
+    store.recolorSpace(work.id, 'amber');
+    expect(store.listSpaces().map((space) => [space.name, space.color])).toEqual([
+      ['Home', 'cobalt'],
+      ['Work stuff', 'amber'],
+    ]);
+
+    store.saveBoard({
+      id: work.id,
+      name: 'ignored',
+      camera: { x: 0, y: 0, zoom: 1 },
+      tiles: [tile('w1', 0)],
+    });
+    store.setScroll('w1', { x: 0, y: 10 });
+    expect(store.loadBoard(work.id).name).toBe('Work stuff');
+    expect(store.tileCount(work.id)).toBe(1);
+    expect([...store.allTileIds()]).toEqual(['w1']);
+
+    expect(store.deleteSpace(work.id)).toEqual(['w1']);
+    expect(store.getScroll('w1')).toBeUndefined();
+    expect(store.listSpaces()).toHaveLength(1);
+    // A late save for the deleted space does not bring it back.
+    store.saveBoard({
+      id: work.id,
+      name: 'Work',
+      camera: { x: 0, y: 0, zoom: 1 },
+      tiles: [tile('w2', 0)],
+    });
+    expect(store.listSpaces()).toHaveLength(1);
+
+    // Deleting Home (the default space) keeps it deleted, even after a late save.
+    const other = store.createSpace('Other', 'teal');
+    store.deleteSpace('default');
+    store.saveBoard({ id: 'default', name: 'Home', camera: { x: 0, y: 0, zoom: 1 }, tiles: [] });
+    expect(store.listSpaces().map((space) => space.id)).toEqual([other.id]);
+    store.close();
+  });
+
   it('stores scroll positions and settings', () => {
     const store = new Store(':memory:');
     store.setScroll('a', { x: 1, y: 2 });

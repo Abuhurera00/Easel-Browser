@@ -1,4 +1,4 @@
-import type { LoadedBoard, StoredBoard } from './board';
+import type { LoadedBoard, SpaceColor, SpaceInfo, StoredBoard } from './board';
 import type { ShortcutAction } from './shortcuts';
 
 /** Screen-space bounds in CSS pixels, relative to the window's content area. */
@@ -127,6 +127,15 @@ export const IpcChannel = {
   downloadList: 'download:list',
   downloadClear: 'download:clear',
   historySearch: 'history:search',
+  spacesList: 'spaces:list',
+  spacesCreate: 'spaces:create',
+  spacesRename: 'spaces:rename',
+  spacesRecolor: 'spaces:recolor',
+  spacesDelete: 'spaces:delete',
+  spacesMenu: 'spaces:menu',
+  spacesSetActive: 'spaces:set-active',
+  themeGet: 'theme:get',
+  themeSet: 'theme:set',
   updateStatus: 'update:status',
   updateGet: 'update:get',
   updateAct: 'update:act',
@@ -182,12 +191,34 @@ export interface UpdatesApi {
   act(): void;
 }
 
+/** What the user picked in a space's menu. "delete" means they also confirmed it. */
+export type SpaceMenuChoice = 'rename' | 'delete' | { color: SpaceColor };
+
+export interface SpacesApi {
+  list(): Promise<{ spaces: SpaceInfo[]; activeId: string }>;
+  create(): Promise<SpaceInfo>;
+  rename(id: string, name: string): void;
+  recolor(id: string, color: SpaceColor): void;
+  /** Delete a space that is not the active one, with its tiles. */
+  remove(id: string): Promise<boolean>;
+  /** Show the space's menu (rename, colour, delete) at the pointer. */
+  menu(id: string): Promise<SpaceMenuChoice | null>;
+  setActive(id: string): void;
+}
+
+export type ThemeSetting = 'system' | 'light' | 'dark';
+
+export interface ThemeApi {
+  get(): Promise<ThemeSetting>;
+  set(theme: ThemeSetting): void;
+}
+
 export interface HistoryApi {
   search(query: string): Promise<HistoryEntry[]>;
 }
 
 export interface BoardApi {
-  load(): Promise<LoadedBoard>;
+  load(spaceId: string): Promise<LoadedBoard>;
   /** Save in the background. */
   save(board: StoredBoard): void;
   /** Save and wait; used when the window is closing. */
@@ -223,4 +254,6 @@ export interface EaselApi {
   downloads: DownloadsApi;
   history: HistoryApi;
   updates: UpdatesApi;
+  spaces: SpacesApi;
+  theme: ThemeApi;
 }

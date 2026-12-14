@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { trailCurve, trailPathData } from './trails';
+import { trailArrowPath, trailCurve, trailPathData } from './trails';
 
 const parent = { x: 0, y: 0, width: 400, height: 300 };
 
@@ -21,5 +21,23 @@ describe('trailCurve', () => {
   it('formats SVG path data', () => {
     const d = trailPathData(trailCurve(parent, { x: 500, y: 0, width: 400, height: 300 }));
     expect(d.startsWith('M 400 120 C')).toBe(true);
+  });
+});
+
+describe('trailArrowPath', () => {
+  it('points along the end of the curve, tip on the child', () => {
+    const curve = trailCurve(
+      { x: 0, y: 0, width: 100, height: 100 },
+      { x: 300, y: 0, width: 100, height: 100 },
+    );
+    const numbers = trailArrowPath(curve, 10)
+      .match(/-?\d+(\.\d+)?/g)!
+      .map(Number);
+    const [tipX, tipY, leftX, leftY, rightX, rightY] = numbers;
+    expect([tipX, tipY]).toEqual([curve.to.x, curve.to.y]);
+    // Child is to the right, so the arrow's base is 10 units to the left of the tip.
+    expect(leftX).toBeCloseTo(curve.to.x - 10);
+    expect(rightX).toBeCloseTo(curve.to.x - 10);
+    expect(Math.abs(leftY! - rightY!)).toBeCloseTo(11);
   });
 });

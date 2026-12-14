@@ -61,7 +61,12 @@ test('browser basics: find, shortcuts, palette, history, permissions, downloads,
         BrowserWindow.getAllWindows()[0]?.contentView.children[0]?.getBounds(),
       ),
     )
-    .toEqual({ x: 0, y: 0, width: canvasBox!.width, height: canvasBox!.height });
+    .toEqual({
+      x: canvasBox!.x,
+      y: canvasBox!.y,
+      width: canvasBox!.width,
+      height: canvasBox!.height,
+    });
   await expect(page.locator('.bottom-bar .toolbar')).toBeVisible();
 
   // A tile with a page to search.

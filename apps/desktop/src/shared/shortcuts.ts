@@ -12,7 +12,9 @@ export type ShortcutAction =
   | 'zoomIn'
   | 'zoomOut'
   | 'zoomReset'
-  | 'zoomFit';
+  | 'zoomFit'
+  /** Ctrl+1 ... Ctrl+9: switch to that space. */
+  | `space${1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9}`;
 
 /** The parts of a key event we look at (fits both DOM KeyboardEvent and Electron Input). */
 export interface KeyInput {
@@ -64,6 +66,7 @@ export function matchShortcut(input: KeyInput, platform: string): ShortcutAction
     case '0':
       return 'zoomReset';
     default:
+      if (/^[1-9]$/.test(key)) return `space${Number(key) as 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9}`;
       return null;
   }
 }

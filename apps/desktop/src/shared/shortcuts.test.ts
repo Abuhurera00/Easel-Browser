@@ -39,6 +39,12 @@ describe('matchShortcut', () => {
     expect(matchShortcut(key('!', { ctrl: true, shift: true }), 'win32')).toBe('zoomFit');
   });
 
+  it('maps Ctrl+1..9 to spaces', () => {
+    expect(matchShortcut(key('1', { ctrl: true }), 'win32')).toBe('space1');
+    expect(matchShortcut(key('9', { meta: true }), 'darwin')).toBe('space9');
+    expect(matchShortcut(key('1'), 'win32')).toBeNull();
+  });
+
   it('leaves ordinary typing alone', () => {
     expect(matchShortcut(key('k'), 'win32')).toBeNull();
     expect(matchShortcut(key('a', { ctrl: true }), 'win32')).toBeNull();

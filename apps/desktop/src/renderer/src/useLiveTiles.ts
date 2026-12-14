@@ -14,7 +14,7 @@ import type { TileLayout, TilePageState } from '../../shared/ipc';
 
 /** Below this canvas zoom the live page is hidden; Chromium cannot zoom pages out further. */
 export const MIN_LIVE_ZOOM = 0.25;
-const TILE_RADIUS = 10;
+const TILE_RADIUS = 12;
 const TILE_BORDER = 1;
 const HIBERNATE_CHECK_MS = 1_000;
 
@@ -27,6 +27,9 @@ export function pageRect(tile: Tile) {
     height: tile.height - TILE_BAR_HEIGHT - TILE_BORDER,
   };
 }
+
+/** How long a waking page may stay hidden behind its snapshot while it loads. */
+const WAKE_TIMEOUT_MS = 5000;
 
 /**
  * Where each page tile would be shown and whether it can be live right now.
@@ -106,8 +109,23 @@ export function useLiveTiles(
   const [pages, setPages] = useState<ReadonlyMap<string, TilePageState>>(new Map());
   const [snapshots, setSnapshots] = useState<ReadonlyMap<string, string>>(new Map());
   const [hibernated, setHibernated] = useState<ReadonlySet<string>>(new Set());
+  /**
+   * Pages that have finished loading since their view was made. A page that has a snapshot but
+   * has not loaded yet (it just woke from sleep) stays hidden, so the snapshot shows instead of
+   * a blank page.
+   */
+  const [loadedOnce, setLoadedOnce] = useState<ReadonlySet<string>>(new Set());
+  /** When each page view was made, to stop waiting on a page that loads too slowly. */
+  const createdAt = useRef(new Map<string, number>());
 
-  const layouts = computeLayouts(tiles, camera, viewport, suspended, obstacles);
+  // `wanted` says which pages should be live; `layouts` (sent to main) also keeps waking pages
+  // hidden behind their snapshots.
+  const wanted = computeLayouts(tiles, camera, viewport, suspended, obstacles);
+  const layouts = wanted.map((layout) =>
+    layout.visible && snapshots.has(layout.id) && !loadedOnce.has(layout.id)
+      ? { ...layout, visible: false }
+      : layout,
+  );
   const latest = useRef({ tiles, layouts });
   useLayoutEffect(() => {
     latest.current = { tiles, layouts };
@@ -115,7 +133,7 @@ export function useLiveTiles(
 
   // Create views for pages that should be live; destroy views of removed tiles.
   useEffect(() => {
-    const visible = new Set(layouts.filter((layout) => layout.visible).map((layout) => layout.id));
+    const visible = new Set(wanted.filter((layout) => layout.visible).map((layout) => layout.id));
     const present = new Set(tiles.map((tile) => tile.id));
     let createdAny = false;
 
@@ -126,6 +144,7 @@ export function useLiveTiles(
         created.current.add(tile.id);
         api.create(tile.id, tile.url);
         createdAny = true;
+        createdAt.current.set(tile.id, Date.now());
       }
     }
 
@@ -133,6 +152,7 @@ export function useLiveTiles(
       if (present.has(id)) continue;
       created.current.delete(id);
       hiddenSince.current.delete(id);
+      createdAt.current.delete(id);
       api.destroy(id);
     }
 
@@ -141,7 +161,7 @@ export function useLiveTiles(
       lastLayout.current = JSON.stringify(latest.current.layouts);
       api.layout(latest.current.layouts);
     }
-  }, [api, tiles, layouts, hibernated]);
+  }, [api, tiles, wanted, hibernated]);
 
   // Push layout before paint so pages track the canvas without lag.
   useLayoutEffect(() => {
@@ -179,8 +199,22 @@ export function useLiveTiles(
       for (const [id] of unload) {
         created.current.delete(id);
         hiddenSince.current.delete(id);
+        createdAt.current.delete(id);
         api.destroy(id);
       }
+      // An unloaded page must load again before it replaces its snapshot; one that is still
+      // loading after a while is shown anyway.
+      const slow = [...createdAt.current]
+        .filter(([, since]) => now - since >= WAKE_TIMEOUT_MS)
+        .map(([id]) => id);
+      setLoadedOnce((current) => {
+        const next = new Set(
+          [...current].filter((id) => created.current.has(id) && present.has(id)),
+        );
+        for (const id of slow) next.add(id);
+        const same = next.size === current.size && [...next].every((id) => current.has(id));
+        return same ? current : next;
+      });
       setHibernated((current) => {
         const next = new Set(
           [...current].filter((id) => present.has(id) && !created.current.has(id)),
@@ -198,6 +232,11 @@ export function useLiveTiles(
     const offState = api.onState((state) => {
       if (!created.current.has(state.id)) return;
       setPages((current) => new Map(current).set(state.id, state));
+      if (!state.loading) {
+        setLoadedOnce((current) =>
+          current.has(state.id) ? current : new Set(current).add(state.id),
+        );
+      }
       const patch: { title?: string; url?: string; faviconUrl?: string } = {};
       if (state.title) patch.title = state.title;
       if (state.url && state.url !== 'about:blank') patch.url = state.url;

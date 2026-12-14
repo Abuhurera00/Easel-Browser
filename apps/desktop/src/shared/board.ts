@@ -33,6 +33,30 @@ export interface LoadedBoard extends StoredBoard {
 
 export const DEFAULT_BOARD_ID = 'default';
 
+/** Colours a space can be marked with (names, so themes can map them to light/dark values). */
+export const SPACE_COLORS = ['cobalt', 'green', 'amber', 'red', 'teal', 'slate'] as const;
+export type SpaceColor = (typeof SPACE_COLORS)[number];
+
+/** A space is one board; the user switches between them in the bottom bar. */
+export interface SpaceInfo {
+  id: string;
+  name: string;
+  color: SpaceColor;
+}
+
+export const MAX_SPACE_NAME = 40;
+
+export function isSpaceColor(value: unknown): value is SpaceColor {
+  return typeof value === 'string' && (SPACE_COLORS as readonly string[]).includes(value);
+}
+
+/** Trim a space name typed by the user; undefined when nothing usable is left. */
+export function cleanSpaceName(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const name = value.replace(/\s+/g, ' ').trim().slice(0, MAX_SPACE_NAME);
+  return name || undefined;
+}
+
 /** Snapshot images are served from this scheme: easel-snapshot://tile/<tile id>?v=<version> */
 export const SNAPSHOT_SCHEME = 'easel-snapshot';
 

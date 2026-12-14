@@ -84,7 +84,7 @@ test('persistence: tiles, trails, camera, snapshots, scroll and window survive a
   await expect(page.locator('.toolbar__zoom')).toHaveText(zoomBefore ?? '');
   await expect(label(page, parentId)).toHaveText('Easel Long Page');
   await expect(label(page, childId)).toHaveText('Easel Test Two');
-  await expect(page.locator(`[data-trail-to="${childId}"] path`)).toHaveCount(1);
+  await expect(page.locator(`[data-trail-to="${childId}"] .trail`)).toHaveCount(1);
 
   const boxesAfter = await tileBoxes(page, [parentId, childId]);
   // Stacking order survives, even as pages load and take focus.

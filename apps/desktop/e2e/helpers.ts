@@ -23,7 +23,7 @@ export async function launchApp(
   });
   const page = await app.firstWindow();
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.locator('.canvas').waitFor();
+  await page.locator('.canvas[data-ready]').waitFor();
   return { app, page };
 }
 
@@ -39,10 +39,14 @@ export function nativeViews(app: ElectronApplication): Promise<NativeView[]> {
   return app.evaluate(({ BrowserWindow }) => {
     const [window] = BrowserWindow.getAllWindows();
     if (!window) return [];
-    return (window.contentView.children[0]?.children ?? []).map((view) => {
+    const layer = window.contentView.children[0];
+    // Page bounds are relative to the clipping layer; report them in window coordinates.
+    const offset = layer?.getBounds() ?? { x: 0, y: 0 };
+    return (layer?.children ?? []).map((view) => {
       const contents = (view as Electron.WebContentsView).webContents;
+      const bounds = view.getBounds();
       return {
-        bounds: view.getBounds(),
+        bounds: { ...bounds, x: bounds.x + offset.x, y: bounds.y + offset.y },
         visible: view.getVisible(),
         zoomFactor: contents.getZoomFactor(),
         url: contents.getURL(),

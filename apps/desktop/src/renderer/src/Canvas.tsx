@@ -35,12 +35,15 @@ import {
   type ResizeHandle,
   type Tile,
 } from '@easel/canvas-core';
-import { DEFAULT_BOARD_ID, type StoredBoard } from '../../shared/board';
+import type { SpaceInfo, StoredBoard } from '../../shared/board';
 import type { FindResult, PermissionRequest } from '../../shared/ipc';
 import { matchShortcut, type ShortcutAction } from '../../shared/shortcuts';
 import { CommandPalette, type PaletteChoice } from './CommandPalette';
 import { Downloads } from './Downloads';
 import { PermissionPrompts, promptRects } from './PermissionPrompts';
+import { SpacesBar } from './SpacesBar';
+import { ThemeToggle } from './ThemeToggle';
+import { TileRail } from './TileRail';
 import { TrailsLayer } from './TrailsLayer';
 import { UpdateBanner } from './UpdateBanner';
 import { useCameraAnimation } from './useCameraAnimation';
@@ -81,9 +84,9 @@ function createTile(center: Point): Tile {
   };
 }
 
-function toStoredBoard(tiles: readonly Tile[], camera: Camera): StoredBoard {
+function toStoredBoard(spaceId: string, tiles: readonly Tile[], camera: Camera): StoredBoard {
   return {
-    id: DEFAULT_BOARD_ID,
+    id: spaceId,
     name: 'Home',
     camera: { x: camera.x, y: camera.y, zoom: camera.zoom },
     tiles: tiles.map((tile) => ({
@@ -123,9 +126,12 @@ export function Canvas() {
   const hasFitted = useRef(false);
 
   // Latest values for event handlers that are registered once.
-  const latest = useRef({ board, camera, viewport });
+  const [spaces, setSpaces] = useState<SpaceInfo[]>([]);
+  /** The space whose board is currently in state (what autosave writes to). */
+  const loadedSpace = useRef<string | null>(null);
+  const latest = useRef({ board, camera, viewport, spaces });
   useLayoutEffect(() => {
-    latest.current = { board, camera, viewport };
+    latest.current = { board, camera, viewport, spaces };
   });
 
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -148,7 +154,13 @@ export function Canvas() {
 
   // Page views are clipped to the canvas area; tell the main process where it is.
   useEffect(() => {
-    tilesApi.setArea({ x: 0, y: 0, width: viewport.width, height: viewport.height });
+    const rect = containerRef.current?.getBoundingClientRect();
+    tilesApi.setArea({
+      x: rect?.left ?? 0,
+      y: rect?.top ?? 0,
+      width: viewport.width,
+      height: viewport.height,
+    });
   }, [tilesApi, viewport.width, viewport.height]);
   /** Camera to return to when leaving focus mode. */
   const cameraBeforeFocus = useRef<Camera | null>(null);
@@ -236,17 +248,34 @@ export function Canvas() {
   }, [viewportCenter]);
 
   const addTileAtScreen = useCallback((screen: Point) => {
+    if (!loadedSpace.current) return; // the board is still loading
     const center = screenToCanvas(latest.current.camera, screen);
     dispatch({ type: 'addTile', tile: createTile(center) });
   }, []);
 
-  // Load the saved board once at startup. Nothing is saved until this has finished, so an
+  // Spaces: each one is a board. Nothing is saved until a board has finished loading, so an
   // empty first render can never overwrite real data.
+  const [spaceId, setSpaceId] = useState<string | null>(null);
+  const [renamingSpace, setRenamingSpace] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
+
   useEffect(() => {
     let cancelled = false;
-    void window.easel.board.load().then((saved) => {
+    void window.easel.spaces.list().then(({ spaces: list, activeId }) => {
       if (cancelled) return;
+      setSpaces(list);
+      setSpaceId(activeId);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!spaceId) return;
+    let cancelled = false;
+    void window.easel.board.load(spaceId).then((saved) => {
+      if (cancelled || !saved) return;
       const tiles: Tile[] = saved.tiles.map((stored) => {
         const tile: Tile = {
           id: stored.id,
@@ -268,32 +297,99 @@ export function Canvas() {
       );
       setCamera(saved.camera);
       hasFitted.current = true;
+      loadedSpace.current = saved.id;
       setLoaded(true);
     });
     return () => {
       cancelled = true;
     };
-  }, [restore]);
+  }, [spaceId, restore]);
+
+  /** Save the board that is on screen right now, synchronously. */
+  const flushSave = useCallback(() => {
+    const id = loadedSpace.current;
+    if (!id) return;
+    const { board: currentBoard, camera: currentCamera } = latest.current;
+    window.easel.board.saveNow(toStoredBoard(id, currentBoard.tiles, currentCamera));
+  }, []);
+
+  const switchSpace = useCallback(
+    (id: string) => {
+      if (id === loadedSpace.current) return;
+      flushSave();
+      loadedSpace.current = null;
+      cameraBeforeFocus.current = null;
+      setLoaded(false);
+      setFindTileId(null);
+      setPaletteOpen(false);
+      setSpaceId(id);
+      window.easel.spaces.setActive(id);
+    },
+    [flushSave],
+  );
+
+  const createSpace = useCallback(() => {
+    void window.easel.spaces.create().then((space) => {
+      setSpaces((current) => [...current, space]);
+      switchSpace(space.id);
+    });
+  }, [switchSpace]);
+
+  const openSpaceMenu = useCallback(
+    (id: string) => {
+      void window.easel.spaces.menu(id).then((choice) => {
+        if (!choice) return;
+        if (choice === 'rename') {
+          setRenamingSpace(id);
+        } else if (choice === 'delete') {
+          const list = latest.current.spaces;
+          const fallback = list.find((space) => space.id !== id);
+          if (!fallback) return;
+          if (id === loadedSpace.current) switchSpace(fallback.id);
+          void window.easel.spaces.remove(id).then((removed) => {
+            if (removed) setSpaces((current) => current.filter((space) => space.id !== id));
+          });
+        } else {
+          window.easel.spaces.recolor(id, choice.color);
+          setSpaces((current) =>
+            current.map((space) => (space.id === id ? { ...space, color: choice.color } : space)),
+          );
+        }
+      });
+    },
+    [switchSpace],
+  );
+
+  const renameSpace = useCallback((id: string, name: string | null) => {
+    if (name === '') {
+      // Double-click: start editing.
+      setRenamingSpace(id);
+      return;
+    }
+    setRenamingSpace(null);
+    const clean = name?.replace(/\s+/g, ' ').trim();
+    if (!clean) return;
+    window.easel.spaces.rename(id, clean);
+    setSpaces((current) =>
+      current.map((space) => (space.id === id ? { ...space, name: clean } : space)),
+    );
+  }, []);
 
   // Autosave shortly after the board or camera changes, and right away when the window closes.
   useEffect(() => {
     if (!loaded) return;
-    const timer = setTimeout(
-      () => window.easel.board.save(toStoredBoard(board.tiles, camera)),
-      400,
-    );
+    const timer = setTimeout(() => {
+      const id = loadedSpace.current;
+      if (id) window.easel.board.save(toStoredBoard(id, board.tiles, camera));
+    }, 400);
     return () => clearTimeout(timer);
   }, [loaded, board.tiles, camera]);
 
   useEffect(() => {
     if (!loaded) return;
-    const flush = () => {
-      const { board: currentBoard, camera: currentCamera } = latest.current;
-      window.easel.board.saveNow(toStoredBoard(currentBoard.tiles, currentCamera));
-    };
-    window.addEventListener('pagehide', flush);
-    return () => window.removeEventListener('pagehide', flush);
-  }, [loaded]);
+    window.addEventListener('pagehide', flushSave);
+    return () => window.removeEventListener('pagehide', flushSave);
+  }, [loaded, flushSave]);
 
   // Fit the starting tiles once the viewport size is known.
   useEffect(() => {
@@ -413,9 +509,14 @@ export function Canvas() {
         case 'zoomFit':
           zoomToFit();
           return;
+        default: {
+          // space1 ... space9
+          const space = latest.current.spaces[Number(action.slice(5)) - 1];
+          if (space) switchSpace(space.id);
+        }
       }
     },
-    [addTileAtScreen, resetZoom, tilesApi, viewportCenter, zoomBy, zoomToFit],
+    [addTileAtScreen, resetZoom, switchSpace, tilesApi, viewportCenter, zoomBy, zoomToFit],
   );
 
   useEffect(() => {
@@ -692,6 +793,10 @@ export function Canvas() {
       <div
         ref={containerRef}
         className="canvas"
+        // Until the space's board has loaded, nothing on the canvas can be changed: a tile made
+        // now would be wiped when the saved board arrives.
+        inert={!loaded}
+        data-ready={loaded ? 'true' : undefined}
         style={{
           cursor: spaceHeld && cursor !== 'grabbing' ? 'grab' : cursor,
           backgroundImage: showGrid ? undefined : 'none',
@@ -711,7 +816,7 @@ export function Canvas() {
             transform: `translate(${-camera.x * camera.zoom}px, ${-camera.y * camera.zoom}px) scale(${camera.zoom})`,
           }}
         >
-          <TrailsLayer tiles={board.tiles} />
+          <TrailsLayer tiles={board.tiles} zoom={camera.zoom} />
           {renderOrder.map((id) => {
             const tile = tilesById.get(id);
             return tile ? (
@@ -742,16 +847,35 @@ export function Canvas() {
           <div className="empty-hint">Double-click anywhere or press N to add a tile.</div>
         )}
       </div>
-      <PermissionPrompts
-        camera={camera}
-        tiles={board.tiles}
-        requests={permissionRequests}
-        onReply={replyToPermission}
+      <TileRail
+        tiles={renderOrder.flatMap((id) => tilesById.get(id) ?? [])}
+        pages={pages}
+        selectedIds={board.selectedIds}
+        hibernated={hibernated}
+        onFocus={focusTile}
+        onAdd={() => addTileAtScreen(viewportCenter())}
       />
+      {/* Same box as the canvas, so prompts use canvas-local coordinates. */}
+      <div className="canvas-overlay">
+        <PermissionPrompts
+          camera={camera}
+          tiles={board.tiles}
+          requests={permissionRequests}
+          onReply={replyToPermission}
+        />
+      </div>
       {/* Outside the canvas, so page views (clipped to the canvas) can never cover it. */}
       <div className="bottom-bar">
         <div className="bottom-bar__side">
-          <UpdateBanner />
+          <SpacesBar
+            spaces={spaces}
+            activeId={spaceId}
+            renamingId={renamingSpace}
+            onSwitch={switchSpace}
+            onCreate={createSpace}
+            onMenu={openSpaceMenu}
+            onRename={renameSpace}
+          />
         </div>
         <Toolbar
           zoom={camera.zoom}
@@ -765,6 +889,8 @@ export function Canvas() {
           canZoomOut={camera.zoom > clampZoom(0)}
         />
         <div className="bottom-bar__side bottom-bar__side--end">
+          <UpdateBanner />
+          <ThemeToggle />
           <Downloads
             open={downloadsOpen}
             onOpenChange={(open) => {

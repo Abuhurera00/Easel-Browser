@@ -74,13 +74,26 @@ const api: EaselApi = {
   history: {
     search: (query) => ipcRenderer.invoke(IpcChannel.historySearch, query),
   },
+  spaces: {
+    list: () => ipcRenderer.invoke(IpcChannel.spacesList),
+    create: () => ipcRenderer.invoke(IpcChannel.spacesCreate),
+    rename: (id, name) => ipcRenderer.send(IpcChannel.spacesRename, id, name),
+    recolor: (id, color) => ipcRenderer.send(IpcChannel.spacesRecolor, id, color),
+    remove: (id) => ipcRenderer.invoke(IpcChannel.spacesDelete, id),
+    menu: (id) => ipcRenderer.invoke(IpcChannel.spacesMenu, id),
+    setActive: (id) => ipcRenderer.send(IpcChannel.spacesSetActive, id),
+  },
+  theme: {
+    get: () => ipcRenderer.invoke(IpcChannel.themeGet),
+    set: (theme) => ipcRenderer.send(IpcChannel.themeSet, theme),
+  },
   updates: {
     current: () => ipcRenderer.invoke(IpcChannel.updateGet),
     onStatus: (listener) => subscribe<UpdateStatus>(IpcChannel.updateStatus, listener),
     act: () => ipcRenderer.send(IpcChannel.updateAct),
   },
   board: {
-    load: () => ipcRenderer.invoke(IpcChannel.boardLoad),
+    load: (spaceId) => ipcRenderer.invoke(IpcChannel.boardLoad, spaceId),
     save: (board) => ipcRenderer.send(IpcChannel.boardSave, board),
     saveNow: (board) => {
       ipcRenderer.sendSync(IpcChannel.boardSaveSync, board);

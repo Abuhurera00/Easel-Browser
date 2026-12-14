@@ -1,5 +1,13 @@
+import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
-import { DEFAULT_BOARD_ID, type StoredBoard, type StoredTile } from '../shared/board';
+import {
+  DEFAULT_BOARD_ID,
+  isSpaceColor,
+  type SpaceColor,
+  type SpaceInfo,
+  type StoredBoard,
+  type StoredTile,
+} from '../shared/board';
 import type { HistoryEntry } from '../shared/ipc';
 import { sanitizeHistory, type TileHistory } from '../shared/tab-history';
 
@@ -52,6 +60,10 @@ const MIGRATIONS: string[] = [
   `,
   `
   ALTER TABLE page_state ADD COLUMN history TEXT;
+  `,
+  `
+  ALTER TABLE boards ADD COLUMN color TEXT NOT NULL DEFAULT 'cobalt';
+  ALTER TABLE boards ADD COLUMN position INTEGER NOT NULL DEFAULT 0;
   `,
 ];
 
@@ -159,11 +171,15 @@ export class Store {
   saveBoard(board: StoredBoard): string[] {
     const now = Date.now();
     return this.transaction(() => {
+      // Only the default board is created by saving; other spaces must exist (createSpace), so a
+      // late save can never bring back a space that was just deleted.
+      const exists = this.db.prepare('SELECT 1 FROM boards WHERE id = ?').get(board.id);
+      if (!exists && (board.id !== DEFAULT_BOARD_ID || this.hasSpaces())) return [];
       this.db
         .prepare(
           `INSERT INTO boards (id, name, camera_x, camera_y, camera_zoom, created_at, updated_at)
            VALUES (?, ?, ?, ?, ?, ?, ?)
-           ON CONFLICT(id) DO UPDATE SET name = excluded.name, camera_x = excluded.camera_x,
+           ON CONFLICT(id) DO UPDATE SET camera_x = excluded.camera_x,
              camera_y = excluded.camera_y, camera_zoom = excluded.camera_zoom,
              updated_at = excluded.updated_at`,
         )
@@ -229,6 +245,82 @@ export class Store {
            scroll_y = excluded.scroll_y, updated_at = excluded.updated_at`,
       )
       .run(tileId, scroll.x, scroll.y, Date.now());
+  }
+
+  /** All spaces in order. There is always at least one (the default "Home"). */
+  listSpaces(): SpaceInfo[] {
+    if (!this.hasSpaces()) {
+      const now = Date.now();
+      this.db
+        .prepare(`INSERT INTO boards (id, name, created_at, updated_at) VALUES (?, 'Home', ?, ?)`)
+        .run(DEFAULT_BOARD_ID, now, now);
+    }
+    const rows = this.db
+      .prepare('SELECT id, name, color FROM boards ORDER BY position, created_at, id')
+      .all() as { id: string; name: string; color: string }[];
+    return rows.map((row) => ({
+      id: row.id,
+      name: row.name,
+      color: isSpaceColor(row.color) ? row.color : 'cobalt',
+    }));
+  }
+
+  private hasSpaces(): boolean {
+    return this.db.prepare('SELECT 1 FROM boards LIMIT 1').get() !== undefined;
+  }
+
+  createSpace(name: string, color: SpaceColor): SpaceInfo {
+    const id = randomUUID();
+    const now = Date.now();
+    const { next } = this.db
+      .prepare('SELECT COALESCE(MAX(position), 0) + 1 AS next FROM boards')
+      .get() as { next: number };
+    this.db
+      .prepare(
+        `INSERT INTO boards (id, name, color, position, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+      )
+      .run(id, name, color, next, now, now);
+    return { id, name, color };
+  }
+
+  renameSpace(id: string, name: string): void {
+    this.db
+      .prepare('UPDATE boards SET name = ?, updated_at = ? WHERE id = ?')
+      .run(name, Date.now(), id);
+  }
+
+  recolorSpace(id: string, color: SpaceColor): void {
+    this.db
+      .prepare('UPDATE boards SET color = ?, updated_at = ? WHERE id = ?')
+      .run(color, Date.now(), id);
+  }
+
+  /** Delete a space with its tiles. Returns the removed tile ids (for file cleanup). */
+  deleteSpace(id: string): string[] {
+    return this.transaction(() => {
+      const ids = (
+        this.db.prepare('SELECT id FROM tiles WHERE board_id = ?').all(id) as { id: string }[]
+      ).map((row) => row.id);
+      const removeState = this.db.prepare('DELETE FROM page_state WHERE tile_id = ?');
+      for (const tileId of ids) removeState.run(tileId);
+      this.db.prepare('DELETE FROM tiles WHERE board_id = ?').run(id);
+      this.db.prepare('DELETE FROM boards WHERE id = ?').run(id);
+      return ids;
+    });
+  }
+
+  tileCount(boardId: string): number {
+    const row = this.db
+      .prepare('SELECT COUNT(*) AS n FROM tiles WHERE board_id = ?')
+      .get(boardId) as { n: number };
+    return row.n;
+  }
+
+  /** Ids of tiles on every space (snapshot files of any other id are orphans). */
+  allTileIds(): Set<string> {
+    const rows = this.db.prepare('SELECT id FROM tiles').all() as { id: string }[];
+    return new Set(rows.map((row) => row.id));
   }
 
   /** A tile's back/forward list, if one was saved. */

@@ -41,6 +41,10 @@ Your boards stay on your computer (in the app's data folder); nothing is sent an
 - Links that open a new window become new tiles, joined to their parent by a trail.
 - Drag a tile by its label, resize it from its edges, scroll to pan and Ctrl+scroll to zoom.
 - Pages you are not looking at go to sleep and show a snapshot; they wake when you return.
+- The rail on the left lists every tile on the board: click one to jump to it.
+- Spaces (bottom left) are separate boards, for example one per project. Click + to add one,
+  double-click to rename it, right-click to recolour or delete it.
+- The theme button (bottom right) switches between System, Light and Dark. Web pages follow it.
 
 ## Keyboard shortcuts
 
@@ -59,6 +63,7 @@ Use Cmd instead of Ctrl on macOS. They work while a page has focus too.
 | Enter / Esc              | Focus the selected tile / leave focus       |
 | Ctrl+= / Ctrl+- / Ctrl+0 | Zoom in / out / reset                       |
 | Shift+1                  | Fit all tiles                               |
+| Ctrl+1 … Ctrl+9          | Switch to space 1 … 9                       |
 | Space + drag             | Pan                                         |
 
 > See [PLAN.md](PLAN.md) for the roadmap.

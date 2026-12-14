@@ -7,6 +7,7 @@ import type { LoadedBoard } from '../shared/board';
 import type { DownloadManager } from './downloads';
 import type { PermissionBroker } from './permissions';
 import type { SnapshotFiles } from './snapshots';
+import { isThemeSetting, type Spaces } from './spaces';
 import type { Store } from './store';
 import type { TileManager } from './tiles';
 import type { Updates } from './updates';
@@ -18,6 +19,7 @@ export interface Services {
   permissions: PermissionBroker;
   downloads: DownloadManager;
   updates: Updates;
+  spaces: Spaces;
 }
 
 const isShortString = (value: unknown, max: number): value is string =>
@@ -25,7 +27,7 @@ const isShortString = (value: unknown, max: number): value is string =>
 
 /** Registers IPC handlers. Only the given window's own UI may call them. */
 export function registerIpc(window: BrowserWindow, services: Services): () => void {
-  const { tiles, store, snapshots, permissions, downloads, updates } = services;
+  const { tiles, store, snapshots, permissions, downloads, updates, spaces } = services;
   const fromShell = (event: IpcMainEvent) =>
     !window.isDestroyed() &&
     event.sender === window.webContents &&
@@ -95,6 +97,18 @@ export function registerIpc(window: BrowserWindow, services: Services): () => vo
     [IpcChannel.downloadClear]: (event) => {
       if (fromShell(event)) downloads.clearFinished();
     },
+    [IpcChannel.spacesRename]: (event, id, name) => {
+      if (fromShell(event)) spaces.rename(id, name);
+    },
+    [IpcChannel.spacesRecolor]: (event, id, color) => {
+      if (fromShell(event)) spaces.recolor(id, color);
+    },
+    [IpcChannel.spacesSetActive]: (event, id) => {
+      if (fromShell(event)) spaces.setActive(id);
+    },
+    [IpcChannel.themeSet]: (event, theme) => {
+      if (fromShell(event) && isThemeSetting(theme)) spaces.applyTheme(window, theme);
+    },
     [IpcChannel.updateAct]: (event) => {
       if (fromShell(event)) updates.act();
     },
@@ -126,21 +140,47 @@ export function registerIpc(window: BrowserWindow, services: Services): () => vo
   ipcMain.handle(IpcChannel.historySearch, (event, query) =>
     invokedByShell(event) && isShortString(query, 500) ? store.searchHistory(query, 30) : [],
   );
-  ipcMain.handle(IpcChannel.boardLoad, (event): LoadedBoard | null => {
-    if (!invokedByShell(event)) return null;
-    const board = store.loadBoard();
+  ipcMain.handle(IpcChannel.boardLoad, (event, spaceId: unknown): LoadedBoard | null => {
+    if (!invokedByShell(event) || !spaces.exists(spaceId)) return null;
+    const board = store.loadBoard(spaceId);
     const files = snapshots.existing();
     const ids = new Set(board.tiles.map((tile) => tile.id));
     const known = Object.fromEntries(Object.entries(files).filter(([id]) => ids.has(id)));
-    // Snapshots left over from tiles that no longer exist.
-    for (const id of Object.keys(files)) if (!ids.has(id)) snapshots.remove(id);
+    // Snapshots left over from tiles that no longer exist on any space.
+    const everywhere = store.allTileIds();
+    for (const id of Object.keys(files)) if (!everywhere.has(id)) snapshots.remove(id);
     return { ...board, snapshots: known };
   });
+  ipcMain.handle(IpcChannel.spacesList, (event) =>
+    invokedByShell(event) ? spaces.list() : { spaces: [], activeId: '' },
+  );
+  ipcMain.handle(IpcChannel.spacesCreate, (event) =>
+    invokedByShell(event) ? spaces.create() : null,
+  );
+  ipcMain.handle(
+    IpcChannel.spacesDelete,
+    (event, id) => invokedByShell(event) && spaces.remove(id),
+  );
+  ipcMain.handle(IpcChannel.spacesMenu, (event, id) =>
+    invokedByShell(event) ? spaces.menu(window, id) : null,
+  );
+  ipcMain.handle(IpcChannel.themeGet, (event) =>
+    invokedByShell(event) ? spaces.theme() : 'system',
+  );
   return () => {
     for (const [channel, handler] of Object.entries(handlers)) {
       ipcMain.removeListener(channel, handler);
     }
     ipcMain.removeHandler(IpcChannel.boardLoad);
+    for (const channel of [
+      IpcChannel.spacesList,
+      IpcChannel.spacesCreate,
+      IpcChannel.spacesDelete,
+      IpcChannel.spacesMenu,
+      IpcChannel.themeGet,
+    ]) {
+      ipcMain.removeHandler(channel);
+    }
     ipcMain.removeHandler(IpcChannel.downloadList);
     ipcMain.removeHandler(IpcChannel.updateGet);
     ipcMain.removeHandler(IpcChannel.historySearch);

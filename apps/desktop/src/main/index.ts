@@ -7,6 +7,7 @@ import { PermissionBroker, type PermissionDecisions } from './permissions';
 import { registerSnapshotScheme, SnapshotFiles } from './snapshots';
 import { Store } from './store';
 import { TileManager, tileSession } from './tiles';
+import { Spaces } from './spaces';
 import { Updates } from './updates';
 
 const isSmokeTest = process.env.EASEL_SMOKE_TEST === '1';
@@ -47,6 +48,8 @@ function savedWindow(store: Store): SavedWindow | undefined {
 
 function createMainWindow(store: Store, snapshots: SnapshotFiles): BrowserWindow {
   const saved = savedWindow(store);
+  const spaces = new Spaces(store, snapshots);
+  spaces.applyTheme(null);
   const window = new BrowserWindow({
     ...(saved
       ? { x: saved.x, y: saved.y, width: saved.width, height: saved.height }
@@ -54,7 +57,7 @@ function createMainWindow(store: Store, snapshots: SnapshotFiles): BrowserWindow
     minWidth: 640,
     minHeight: 400,
     title: 'Easel',
-    backgroundColor: '#f4f1ea',
+    backgroundColor: spaces.background(),
     show: false,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
@@ -112,6 +115,7 @@ function createMainWindow(store: Store, snapshots: SnapshotFiles): BrowserWindow
     permissions,
     downloads,
     updates,
+    spaces,
   });
   updates.start();
   // If the shell UI reloads, its tiles are gone; drop the orphaned page views.

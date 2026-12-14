@@ -48,7 +48,7 @@ test('canvas: select, move, resize, add and delete tiles', async () => {
   expect(resized.height).toBeGreaterThan(moved.height + 25);
 
   // Box-select everything.
-  await page.mouse.move(5, 5);
+  await page.mouse.move(60, 5); // just right of the tile rail
   await page.mouse.down();
   await page.mouse.move(1275, 740, { steps: 8 });
   await page.mouse.up();

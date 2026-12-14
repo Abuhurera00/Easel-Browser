@@ -39,7 +39,7 @@ test('many tiles: snapshots, covering, trails, focus mode, hibernation', async (
     .locator(`.tile:not([data-tile-id="${parentId}"])`)
     .getAttribute('data-tile-id');
   await expect(labelById(page, childId)).toContainText('Easel Test Two');
-  await expect(page.locator(`[data-trail-to="${childId}"] path`)).toHaveCount(1);
+  await expect(page.locator(`[data-trail-to="${childId}"] .trail`)).toHaveCount(1);
 
   // Fit both tiles on screen, then drag the parent by its label on top of the child.
   await page.keyboard.press('Shift+Digit1');
