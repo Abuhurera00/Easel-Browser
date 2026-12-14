@@ -2,9 +2,11 @@ import { join } from 'node:path';
 import { app, BrowserWindow, Menu, screen, shell, type Rectangle } from 'electron';
 import { DEFAULT_CONFIG } from '../shared/ipc';
 import { registerIpc } from './ipc';
+import { DownloadManager } from './downloads';
+import { PermissionBroker, type PermissionDecisions } from './permissions';
 import { registerSnapshotScheme, SnapshotFiles } from './snapshots';
 import { Store } from './store';
-import { TileManager } from './tiles';
+import { TileManager, tileSession } from './tiles';
 
 const isSmokeTest = process.env.EASEL_SMOKE_TEST === '1';
 
@@ -22,6 +24,7 @@ interface SavedWindow extends Rectangle {
 }
 
 const WINDOW_SETTING = 'window';
+const PERMISSIONS_SETTING = 'permissions';
 
 /** Saved window bounds, if they still fit on a connected display. */
 function savedWindow(store: Store): SavedWindow | undefined {
@@ -79,8 +82,23 @@ function createMainWindow(store: Store, snapshots: SnapshotFiles): BrowserWindow
     saveSnapshot: (id, jpeg) => snapshots.write(id, jpeg),
     getScroll: (id) => store.getScroll(id),
     setScroll: (id, scroll) => store.setScroll(id, scroll),
+    addVisit: (url, title) => store.addVisit(url, title),
+    setVisitTitle: (url, title) => store.setVisitTitle(url, title),
   });
-  const unregisterIpc = registerIpc(window, tiles, store, snapshots);
+  const permissions = new PermissionBroker(
+    window,
+    (contents) => tiles.idOf(contents),
+    store.getSetting<PermissionDecisions>(PERMISSIONS_SETTING) ?? {},
+    (decisions) => store.setSetting(PERMISSIONS_SETTING, decisions),
+  );
+  permissions.attach(tileSession());
+  // Tests send downloads to a throwaway folder.
+  const downloads = new DownloadManager(
+    window,
+    process.env.EASEL_DOWNLOADS_DIR || app.getPath('downloads'),
+  );
+  downloads.attach(tileSession());
+  const unregisterIpc = registerIpc(window, { tiles, store, snapshots, permissions, downloads });
   // If the shell UI reloads, its tiles are gone; drop the orphaned page views.
   window.webContents.on('did-start-loading', () => tiles.destroyAll());
   window.on('close', () => {
@@ -88,6 +106,7 @@ function createMainWindow(store: Store, snapshots: SnapshotFiles): BrowserWindow
       ...window.getNormalBounds(),
       maximized: window.isMaximized(),
     });
+    permissions.denyAll();
     tiles.dispose();
   });
   window.on('closed', () => unregisterIpc());

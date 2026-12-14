@@ -49,6 +49,29 @@ describe('Store', () => {
     store.close();
   });
 
+  it('records history and searches it by every word, newest first', () => {
+    const store = new Store(':memory:');
+    store.addVisit('https://en.wikipedia.org/wiki/Easel', 'Easel - Wikipedia', 1);
+    store.addVisit('https://example.com/', '', 2);
+    store.setVisitTitle('https://example.com/', 'Example Domain');
+    store.addVisit('https://en.wikipedia.org/wiki/Easel', '', 3);
+
+    const all = store.searchHistory('');
+    expect(all.map((entry) => entry.url)).toEqual([
+      'https://en.wikipedia.org/wiki/Easel',
+      'https://example.com/',
+    ]);
+    expect(all[0]).toMatchObject({ title: 'Easel - Wikipedia', visitCount: 2 });
+    expect(store.searchHistory('wiki easel').map((entry) => entry.title)).toEqual([
+      'Easel - Wikipedia',
+    ]);
+    expect(store.searchHistory('example DOMAIN')).toHaveLength(1);
+    expect(store.searchHistory('nothing-matches')).toHaveLength(0);
+    // LIKE wildcards in the query are literal.
+    expect(store.searchHistory('%')).toHaveLength(0);
+    store.close();
+  });
+
   it('stores scroll positions and settings', () => {
     const store = new Store(':memory:');
     store.setScroll('a', { x: 1, y: 2 });

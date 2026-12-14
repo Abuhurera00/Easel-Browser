@@ -37,6 +37,8 @@ export function computeLayouts(
   tiles: readonly Tile[],
   camera: Camera,
   viewport: Size,
+  /** Hide every page, e.g. while a shell overlay that pages would cover is open. */
+  suspended = false,
 ): TileLayout[] {
   const screenArea = { x: 0, y: 0, width: viewport.width, height: viewport.height };
   const covered = coveredIds(tiles, pageRect);
@@ -45,6 +47,7 @@ export function computeLayouts(
     .map((tile) => {
       const bounds = canvasRectToScreen(camera, pageRect(tile));
       const visible =
+        !suspended &&
         camera.zoom >= MIN_LIVE_ZOOM &&
         viewport.width > 0 &&
         bounds.width > 0 &&
@@ -85,6 +88,7 @@ export function useLiveTiles(
   camera: Camera,
   viewport: Size,
   dispatch: Dispatch<BoardAction>,
+  suspended = false,
 ): LiveTiles {
   const api = window.easel.tiles;
   const { hibernateAfterMs, maxWarmTiles } = window.easel.config;
@@ -98,7 +102,7 @@ export function useLiveTiles(
   const [snapshots, setSnapshots] = useState<ReadonlyMap<string, string>>(new Map());
   const [hibernated, setHibernated] = useState<ReadonlySet<string>>(new Set());
 
-  const layouts = computeLayouts(tiles, camera, viewport);
+  const layouts = computeLayouts(tiles, camera, viewport, suspended);
   const latest = useRef({ tiles, layouts });
   useLayoutEffect(() => {
     latest.current = { tiles, layouts };

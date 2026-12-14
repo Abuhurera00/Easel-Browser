@@ -1,5 +1,6 @@
 import { DatabaseSync } from 'node:sqlite';
 import { DEFAULT_BOARD_ID, type StoredBoard, type StoredTile } from '../shared/board';
+import type { HistoryEntry } from '../shared/ipc';
 
 /** Schema versions, applied in order. Never edit a shipped migration; add a new one. */
 const MIGRATIONS: string[] = [
@@ -39,7 +40,21 @@ const MIGRATIONS: string[] = [
     value TEXT NOT NULL
   );
   `,
+  `
+  CREATE TABLE history (
+    url             TEXT PRIMARY KEY,
+    title           TEXT NOT NULL DEFAULT '',
+    visit_count     INTEGER NOT NULL DEFAULT 1,
+    last_visited_at INTEGER NOT NULL
+  );
+  CREATE INDEX history_by_recency ON history(last_visited_at DESC);
+  `,
 ];
+
+/** Escape LIKE wildcards in user input. */
+function likePattern(text: string): string {
+  return `%${text.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+}
 
 interface TileRow {
   id: string;
@@ -210,6 +225,49 @@ export class Store {
            scroll_y = excluded.scroll_y, updated_at = excluded.updated_at`,
       )
       .run(tileId, scroll.x, scroll.y, Date.now());
+  }
+
+  /** Record a visit (main-frame navigation). */
+  addVisit(url: string, title: string, at = Date.now()): void {
+    this.db
+      .prepare(
+        `INSERT INTO history (url, title, visit_count, last_visited_at) VALUES (?, ?, 1, ?)
+         ON CONFLICT(url) DO UPDATE SET visit_count = visit_count + 1,
+           last_visited_at = excluded.last_visited_at,
+           title = CASE WHEN excluded.title <> '' THEN excluded.title ELSE title END`,
+      )
+      .run(url, title, at);
+  }
+
+  /** Update the title of a visited page once it is known. */
+  setVisitTitle(url: string, title: string): void {
+    if (!title) return;
+    this.db.prepare('UPDATE history SET title = ? WHERE url = ?').run(title, url);
+  }
+
+  /** Most relevant visits whose URL or title contains every word of `query`. */
+  searchHistory(query: string, limit = 20): HistoryEntry[] {
+    const words = query.trim().split(/\s+/).filter(Boolean).slice(0, 8);
+    const where = words.map(() => "(url LIKE ? ESCAPE '\\' OR title LIKE ? ESCAPE '\\')");
+    const params = words.flatMap((word) => [likePattern(word), likePattern(word)]);
+    const rows = this.db
+      .prepare(
+        `SELECT url, title, visit_count, last_visited_at FROM history
+         ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
+         ORDER BY last_visited_at DESC LIMIT ?`,
+      )
+      .all(...params, Math.max(1, Math.min(limit, 100))) as {
+      url: string;
+      title: string;
+      visit_count: number;
+      last_visited_at: number;
+    }[];
+    return rows.map((row) => ({
+      url: row.url,
+      title: row.title,
+      visitCount: row.visit_count,
+      lastVisitedAt: row.last_visited_at,
+    }));
   }
 
   getSetting<T>(key: string): T | undefined {

@@ -208,4 +208,5 @@ pnpm workspaces monorepo.
 4. ~~M2 live tiles~~ (done 2026-12-14): sandboxed `WebContentsView` per tile following pan/zoom, address bar + search, back/forward/reload, floating labels, `target=_blank` links open child tiles.
 5. ~~M3 many tiles~~ (done 2026-12-14): snapshots, covered tiles fall back to snapshots, hibernation (hidden > 2 min, max 6 warm), focus mode, link-trail connectors, labels as drag handles.
 6. ~~M4 persistence~~ (done 2026-12-14): board, tiles, trails and camera in SQLite (`node:sqlite`, no native build), snapshots on disk via a private `easel-snapshot://` scheme, scroll positions, window bounds. Restored tiles start asleep and wake when visible.
-7. M5: browser basics. Downloads, find-in-page, devtools per tile, context menu, permission prompts, keyboard shortcuts, command palette.
+7. ~~M5 browser basics~~ (done 2026-12-14): find in page, app shortcuts that also work while a page has focus, Ctrl+K palette over open tiles + history with preview, history in SQLite, permission prompts remembered per site (camera, mic, notifications, location; everything else denied), downloads panel, per-tile devtools, right-click menu.
+8. M6: v0.1 release. Windows installer, auto-update, README with GIF, GitHub release.

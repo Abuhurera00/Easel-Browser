@@ -4,17 +4,26 @@ import { isAllowedTileUrl } from '../shared/url';
 import { isTileId, isTileLayoutList } from '../shared/validate';
 import { isStoredBoard } from '../shared/board-validate';
 import type { LoadedBoard } from '../shared/board';
+import type { DownloadManager } from './downloads';
+import type { PermissionBroker } from './permissions';
 import type { SnapshotFiles } from './snapshots';
 import type { Store } from './store';
 import type { TileManager } from './tiles';
 
+export interface Services {
+  tiles: TileManager;
+  store: Store;
+  snapshots: SnapshotFiles;
+  permissions: PermissionBroker;
+  downloads: DownloadManager;
+}
+
+const isShortString = (value: unknown, max: number): value is string =>
+  typeof value === 'string' && value.length <= max;
+
 /** Registers IPC handlers. Only the given window's own UI may call them. */
-export function registerIpc(
-  window: BrowserWindow,
-  tiles: TileManager,
-  store: Store,
-  snapshots: SnapshotFiles,
-): () => void {
+export function registerIpc(window: BrowserWindow, services: Services): () => void {
+  const { tiles, store, snapshots, permissions, downloads } = services;
   const fromShell = (event: IpcMainEvent) =>
     !window.isDestroyed() &&
     event.sender === window.webContents &&
@@ -46,6 +55,38 @@ export function registerIpc(
     [IpcChannel.tilesLayout]: (event, layouts) => {
       if (fromShell(event) && isTileLayoutList(layouts)) tiles.layout(layouts);
     },
+    [IpcChannel.tileFind]: (event, id, text, options) => {
+      const opts = options as { forward?: unknown; findNext?: unknown } | null;
+      if (
+        fromShell(event) &&
+        isTileId(id) &&
+        isShortString(text, 1000) &&
+        typeof opts?.forward === 'boolean' &&
+        typeof opts.findNext === 'boolean'
+      ) {
+        tiles.find(id, text, { forward: opts.forward, findNext: opts.findNext });
+      }
+    },
+    [IpcChannel.tileStopFind]: (event, id) => {
+      if (fromShell(event) && isTileId(id)) tiles.stopFind(id);
+    },
+    [IpcChannel.tileDevtools]: (event, id) => {
+      if (fromShell(event) && isTileId(id)) tiles.toggleDevtools(id);
+    },
+    [IpcChannel.tileFocusPage]: (event, id) => {
+      if (fromShell(event) && isTileId(id)) tiles.focusPage(id);
+    },
+    [IpcChannel.permissionReply]: (event, requestId, allow) => {
+      if (fromShell(event) && isShortString(requestId, 64) && typeof allow === 'boolean') {
+        permissions.reply(requestId, allow);
+      }
+    },
+    [IpcChannel.downloadCancel]: (event, id) => {
+      if (fromShell(event) && isShortString(id, 64)) downloads.cancel(id);
+    },
+    [IpcChannel.downloadShow]: (event, id) => {
+      if (fromShell(event) && isShortString(id, 64)) downloads.showInFolder(id);
+    },
   };
 
   const saveBoard = (board: unknown): boolean => {
@@ -61,8 +102,18 @@ export function registerIpc(
   };
 
   for (const [channel, handler] of Object.entries(handlers)) ipcMain.on(channel, handler);
+  const invokedByShell = (event: Electron.IpcMainInvokeEvent) =>
+    !window.isDestroyed() &&
+    event.sender === window.webContents &&
+    event.senderFrame?.parent === null;
+  ipcMain.handle(IpcChannel.downloadList, (event) =>
+    invokedByShell(event) ? downloads.list() : [],
+  );
+  ipcMain.handle(IpcChannel.historySearch, (event, query) =>
+    invokedByShell(event) && isShortString(query, 500) ? store.searchHistory(query, 30) : [],
+  );
   ipcMain.handle(IpcChannel.boardLoad, (event): LoadedBoard | null => {
-    if (event.sender !== window.webContents || event.senderFrame?.parent !== null) return null;
+    if (!invokedByShell(event)) return null;
     const board = store.loadBoard();
     const files = snapshots.existing();
     const ids = new Set(board.tiles.map((tile) => tile.id));
@@ -76,5 +127,7 @@ export function registerIpc(
       ipcMain.removeListener(channel, handler);
     }
     ipcMain.removeHandler(IpcChannel.boardLoad);
+    ipcMain.removeHandler(IpcChannel.downloadList);
+    ipcMain.removeHandler(IpcChannel.historySearch);
   };
 }

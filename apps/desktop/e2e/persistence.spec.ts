@@ -17,13 +17,10 @@ test.afterAll(() => closeServer());
 const label = (page: Page, id: string | null) =>
   page.locator(`[data-label-for="${id}"] .tile-label__title`);
 
-async function tileBoxes(page: Page) {
-  const tiles = page.locator('.tile');
-  const result: Record<string, { x: number; y: number; width: number; height: number }> = {};
-  for (let i = 0; i < (await tiles.count()); i += 1) {
-    const id = (await tiles.nth(i).getAttribute('data-tile-id')) ?? '';
-    const box = await tiles.nth(i).boundingBox();
-    if (box) result[id] = box;
+async function tileBoxes(page: Page, ids: readonly (string | null)[]) {
+  const result: Record<string, { x: number; y: number; width: number; height: number } | null> = {};
+  for (const id of ids) {
+    result[id ?? ''] = await page.locator(`.tile[data-tile-id="${id}"]`).boundingBox();
   }
   return result;
 }
@@ -68,7 +65,10 @@ test('persistence: tiles, trails, camera, snapshots, scroll and window survive a
   await expect(page.locator('.tile__snapshot')).toHaveCount(2, { timeout: 10_000 });
   await page.waitForTimeout(2_500);
   const zoomBefore = await page.locator('.toolbar__zoom').textContent();
-  const boxesBefore = await tileBoxes(page);
+  const boxesBefore = await tileBoxes(page, [parentId, childId]);
+  const orderBefore = await page
+    .locator('.tile')
+    .evaluateAll((tiles) => tiles.map((t) => `${t.dataset.tileId}:${t.style.zIndex}`).sort());
   await page.waitForTimeout(600); // let the autosave debounce run
   await app.close();
 
@@ -80,11 +80,19 @@ test('persistence: tiles, trails, camera, snapshots, scroll and window survive a
   await expect(label(page, childId)).toHaveText('Easel Test Two');
   await expect(page.locator(`[data-trail-to="${childId}"] path`)).toHaveCount(1);
 
-  const boxesAfter = await tileBoxes(page);
+  const boxesAfter = await tileBoxes(page, [parentId, childId]);
+  // Stacking order survives, even as pages load and take focus.
+  await page.waitForTimeout(1_000);
+  expect(
+    await page
+      .locator('.tile')
+      .evaluateAll((tiles) => tiles.map((t) => `${t.dataset.tileId}:${t.style.zIndex}`).sort()),
+  ).toEqual(orderBefore);
   for (const [id, box] of Object.entries(boxesBefore)) {
-    expect(boxesAfter[id]?.x).toBeCloseTo(box.x, 0);
-    expect(boxesAfter[id]?.y).toBeCloseTo(box.y, 0);
-    expect(boxesAfter[id]?.width).toBeCloseTo(box.width, 0);
+    expect(box).not.toBeNull();
+    expect(boxesAfter[id]?.x).toBeCloseTo(box!.x, 0);
+    expect(boxesAfter[id]?.y).toBeCloseTo(box!.y, 0);
+    expect(boxesAfter[id]?.width).toBeCloseTo(box!.width, 0);
   }
 
   // Snapshots are served from disk and actually decode.

@@ -1,4 +1,5 @@
 import type { LoadedBoard, StoredBoard } from './board';
+import type { ShortcutAction } from './shortcuts';
 
 /** Screen-space bounds in CSS pixels, relative to the window's content area. */
 export interface ViewBounds {
@@ -44,6 +45,48 @@ export interface TileSnapshot {
   url: string;
 }
 
+/** An app shortcut pressed while a page (or the shell) had keyboard focus. */
+export interface ShortcutEvent {
+  action: ShortcutAction;
+  /** The tile whose page had focus, if any. */
+  tileId: string | null;
+}
+
+export interface FindResult {
+  id: string;
+  activeMatch: number;
+  matches: number;
+}
+
+export type PermissionKind =
+  'camera' | 'microphone' | 'camera-microphone' | 'notifications' | 'location';
+
+export interface PermissionRequest {
+  requestId: string;
+  tileId: string;
+  origin: string;
+  permission: PermissionKind;
+}
+
+export type DownloadState = 'progressing' | 'completed' | 'cancelled' | 'interrupted';
+
+export interface DownloadItemInfo {
+  id: string;
+  filename: string;
+  url: string;
+  receivedBytes: number;
+  totalBytes: number;
+  state: DownloadState;
+  startedAt: number;
+}
+
+export interface HistoryEntry {
+  url: string;
+  title: string;
+  visitCount: number;
+  lastVisitedAt: number;
+}
+
 export const IpcChannel = {
   tileCreate: 'tile:create',
   tileDestroy: 'tile:destroy',
@@ -60,6 +103,19 @@ export const IpcChannel = {
   boardLoad: 'board:load',
   boardSave: 'board:save',
   boardSaveSync: 'board:save-sync',
+  shortcut: 'shortcut',
+  tileFind: 'tile:find',
+  tileStopFind: 'tile:stop-find',
+  tileFindResult: 'tile:find-result',
+  tileDevtools: 'tile:devtools',
+  tileFocusPage: 'tile:focus-page',
+  permissionRequest: 'permission:request',
+  permissionReply: 'permission:reply',
+  downloadUpdate: 'download:update',
+  downloadCancel: 'download:cancel',
+  downloadShow: 'download:show',
+  downloadList: 'download:list',
+  historySearch: 'history:search',
 } as const;
 
 export type Unsubscribe = () => void;
@@ -78,6 +134,29 @@ export interface TilesApi {
   onFocused(listener: (id: string) => void): Unsubscribe;
   onZoomRequest(listener: (direction: ZoomDirection) => void): Unsubscribe;
   onSnapshot(listener: (snapshot: TileSnapshot) => void): Unsubscribe;
+  find(id: string, text: string, options: { forward: boolean; findNext: boolean }): void;
+  stopFind(id: string): void;
+  onFindResult(listener: (result: FindResult) => void): Unsubscribe;
+  toggleDevtools(id: string): void;
+  /** Give keyboard focus back to a tile's page. */
+  focusPage(id: string): void;
+  onShortcut(listener: (event: ShortcutEvent) => void): Unsubscribe;
+}
+
+export interface PermissionsApi {
+  onRequest(listener: (request: PermissionRequest) => void): Unsubscribe;
+  reply(requestId: string, allow: boolean): void;
+}
+
+export interface DownloadsApi {
+  list(): Promise<DownloadItemInfo[]>;
+  onUpdate(listener: (item: DownloadItemInfo) => void): Unsubscribe;
+  cancel(id: string): void;
+  showInFolder(id: string): void;
+}
+
+export interface HistoryApi {
+  search(query: string): Promise<HistoryEntry[]>;
 }
 
 export interface BoardApi {
@@ -113,4 +192,7 @@ export interface EaselApi {
   config: EaselConfig;
   tiles: TilesApi;
   board: BoardApi;
+  permissions: PermissionsApi;
+  downloads: DownloadsApi;
+  history: HistoryApi;
 }

@@ -1,4 +1,14 @@
-import { BrowserWindow, WebContentsView, session as electronSession, shell } from 'electron';
+import {
+  BrowserWindow,
+  clipboard,
+  Menu,
+  WebContentsView,
+  session as electronSession,
+  shell,
+  type ContextMenuParams,
+  type MenuItemConstructorOptions,
+  type WebContents,
+} from 'electron';
 import {
   IpcChannel,
   type OpenTileRequest,
@@ -7,8 +17,11 @@ import {
   type TileSnapshot,
   type ViewBounds,
   type ZoomDirection,
+  type FindResult,
+  type ShortcutEvent,
 } from '../shared/ipc';
-import { isAllowedTileUrl } from '../shared/url';
+import { matchShortcut, type ShortcutAction } from '../shared/shortcuts';
+import { DEFAULT_SEARCH_URL, isAllowedTileUrl } from '../shared/url';
 
 /** Session shared by all tiles for now. Per-space sessions come later. */
 const TILE_PARTITION = 'persist:easel-tiles';
@@ -23,6 +36,8 @@ export interface TileStorage {
   saveSnapshot(id: string, jpeg: Buffer): string | undefined;
   getScroll(id: string): { x: number; y: number } | undefined;
   setScroll(id: string, scroll: { x: number; y: number }): void;
+  addVisit(url: string, title: string): void;
+  setVisitTitle(url: string, title: string): void;
 }
 
 /** Scroll positions of visible pages are recorded this often. */
@@ -47,17 +62,17 @@ function sameBounds(a: ViewBounds | null, b: ViewBounds): boolean {
   return a !== null && a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
 }
 
-let sessionConfigured = false;
+/** The session all tile pages share. Permissions and downloads are attached in main/index.ts. */
+export function tileSession(): Electron.Session {
+  return electronSession.fromPartition(TILE_PARTITION);
+}
 
-function tileSession(): Electron.Session {
-  const tiles = electronSession.fromPartition(TILE_PARTITION);
-  if (!sessionConfigured) {
-    sessionConfigured = true;
-    // Deny every permission (camera, notifications, geolocation, ...) until prompts exist (M5).
-    tiles.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
-    tiles.setPermissionCheckHandler(() => false);
-  }
-  return tiles;
+/** Shortcuts the main process handles itself; the rest are forwarded to the shell UI. */
+const LOCAL_ACTIONS = new Set<ShortcutAction>(['devtools', 'reload', 'back', 'forward']);
+
+function truncate(text: string, max: number): string {
+  const single = text.replace(/\s+/g, ' ').trim();
+  return single.length > max ? `${single.slice(0, max - 1)}…` : single;
 }
 
 /**
@@ -86,6 +101,40 @@ export class TileManager {
 
   has(id: string): boolean {
     return this.tiles.has(id);
+  }
+
+  /** Which tile a page belongs to. */
+  idOf(contents: WebContents): string | undefined {
+    for (const [id, entry] of this.tiles) {
+      if (entry.view.webContents === contents) return id;
+    }
+    return undefined;
+  }
+
+  find(id: string, text: string, options: { forward: boolean; findNext: boolean }): void {
+    const contents = this.tiles.get(id)?.view.webContents;
+    if (!contents) return;
+    if (text === '') {
+      contents.stopFindInPage('clearSelection');
+      this.send(IpcChannel.tileFindResult, { id, activeMatch: 0, matches: 0 } satisfies FindResult);
+      return;
+    }
+    contents.findInPage(text.slice(0, 1000), options);
+  }
+
+  stopFind(id: string): void {
+    this.tiles.get(id)?.view.webContents.stopFindInPage('keepSelection');
+  }
+
+  toggleDevtools(id: string): void {
+    const contents = this.tiles.get(id)?.view.webContents;
+    if (!contents) return;
+    if (contents.isDevToolsOpened()) contents.closeDevTools();
+    else contents.openDevTools({ mode: 'detach' });
+  }
+
+  focusPage(id: string): void {
+    this.tiles.get(id)?.view.webContents.focus();
   }
 
   create(id: string, url: string): void {
@@ -206,6 +255,73 @@ export class TileManager {
       }
       this.order = nextOrder;
     }
+  }
+
+  /** Ask the shell to open `url` in a new tile next to `parentId`. */
+  private openInNewTile(parentId: string, url: string): void {
+    if (!isAllowedTileUrl(url) || url === 'about:blank') return;
+    const request: OpenTileRequest = { parentId, url };
+    this.send(IpcChannel.tileOpenRequest, request);
+  }
+
+  private showContextMenu(id: string, contents: WebContents, params: ContextMenuParams): void {
+    const items: MenuItemConstructorOptions[] = [];
+    const section = (entries: MenuItemConstructorOptions[]) => {
+      if (entries.length === 0) return;
+      if (items.length > 0) items.push({ type: 'separator' });
+      items.push(...entries);
+    };
+
+    if (params.linkURL && isAllowedTileUrl(params.linkURL)) {
+      section([
+        { label: 'Open link in new tile', click: () => this.openInNewTile(id, params.linkURL) },
+        { label: 'Copy link address', click: () => clipboard.writeText(params.linkURL) },
+      ]);
+    }
+    if (params.mediaType === 'image' && params.srcURL) {
+      section([
+        ...(isAllowedTileUrl(params.srcURL)
+          ? [
+              {
+                label: 'Open image in new tile',
+                click: () => this.openInNewTile(id, params.srcURL),
+              },
+            ]
+          : []),
+        { label: 'Copy image', click: () => contents.copyImageAt(params.x, params.y) },
+        { label: 'Copy image address', click: () => clipboard.writeText(params.srcURL) },
+      ]);
+    }
+    if (params.isEditable) {
+      section([
+        { role: 'undo', enabled: params.editFlags.canUndo },
+        { role: 'redo', enabled: params.editFlags.canRedo },
+        { type: 'separator' },
+        { role: 'cut', enabled: params.editFlags.canCut },
+        { role: 'copy', enabled: params.editFlags.canCopy },
+        { role: 'paste', enabled: params.editFlags.canPaste },
+        { role: 'selectAll' },
+      ]);
+    } else if (params.selectionText.trim()) {
+      const text = params.selectionText.trim();
+      section([
+        { role: 'copy' },
+        {
+          label: `Search for “${truncate(text, 30)}”`,
+          click: () =>
+            this.openInNewTile(id, DEFAULT_SEARCH_URL + encodeURIComponent(text.slice(0, 500))),
+        },
+      ]);
+    }
+    const history = contents.navigationHistory;
+    section([
+      { label: 'Back', enabled: history.canGoBack(), click: () => history.goBack() },
+      { label: 'Forward', enabled: history.canGoForward(), click: () => history.goForward() },
+      { label: 'Reload', click: () => contents.reload() },
+    ]);
+    section([{ label: 'Inspect', click: () => contents.inspectElement(params.x, params.y) }]);
+
+    Menu.buildFromTemplate(items).popup({ window: this.window });
   }
 
   private refreshSnapshots(): void {
@@ -335,15 +451,18 @@ export class TileManager {
     // Links that want a new window become new tiles next to this one.
     contents.setWindowOpenHandler(({ url }) => {
       if (isAllowedTileUrl(url) && url !== 'about:blank') {
-        const request: OpenTileRequest = { parentId: id, url };
-        this.send(IpcChannel.tileOpenRequest, request);
+        this.openInNewTile(id, url);
       } else if (/^mailto:/i.test(url)) {
         void shell.openExternal(url);
       }
       return { action: 'deny' };
     });
 
-    contents.on('focus', () => this.send(IpcChannel.tileFocused, id));
+    // Clicking into a page selects its tile. Only real clicks count: a page that focuses itself
+    // while loading must not reorder the board.
+    contents.on('before-mouse-event', (_event, mouse) => {
+      if (mouse.type === 'mouseDown') this.send(IpcChannel.tileFocused, id);
+    });
 
     // Page zoom follows the canvas. Ctrl+wheel / pinch over a page zooms the canvas instead.
     contents.setVisualZoomLevelLimits(1, 1).catch(() => undefined);
@@ -352,5 +471,55 @@ export class TileManager {
     });
 
     contents.on('render-process-gone', push);
+
+    // History: every main-frame navigation is a visit.
+    contents.on('did-navigate', (_event, url) => {
+      if (isAllowedTileUrl(url) && url !== 'about:blank') this.storage.addVisit(url, '');
+    });
+    contents.on('did-navigate-in-page', (_event, url, isMainFrame) => {
+      if (isMainFrame && isAllowedTileUrl(url)) this.storage.addVisit(url, contents.getTitle());
+    });
+    contents.on('page-title-updated', (_event, title) => {
+      this.storage.setVisitTitle(contents.getURL(), title);
+    });
+
+    // App shortcuts keep working while the page has keyboard focus.
+    contents.on('before-input-event', (event, input) => {
+      if (input.type !== 'keyDown') return;
+      const action = matchShortcut(
+        {
+          key: input.key,
+          ctrl: input.control,
+          meta: input.meta,
+          alt: input.alt,
+          shift: input.shift,
+        },
+        process.platform,
+      );
+      if (!action) return;
+      event.preventDefault();
+      if (LOCAL_ACTIONS.has(action)) {
+        if (action === 'devtools') this.toggleDevtools(id);
+        else if (action === 'reload') contents.reload();
+        else if (action === 'back') this.goBack(id);
+        else this.goForward(id);
+        return;
+      }
+      // Everything else is handled by the shell UI, which needs keyboard focus for it.
+      this.window.webContents.focus();
+      const shortcut: ShortcutEvent = { action, tileId: id };
+      this.send(IpcChannel.shortcut, shortcut);
+    });
+
+    contents.on('found-in-page', (_event, result) => {
+      const found: FindResult = {
+        id,
+        activeMatch: result.activeMatchOrdinal,
+        matches: result.matches,
+      };
+      this.send(IpcChannel.tileFindResult, found);
+    });
+
+    contents.on('context-menu', (_event, params) => this.showContextMenu(id, contents, params));
   }
 }

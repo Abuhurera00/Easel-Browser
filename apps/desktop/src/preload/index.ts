@@ -6,6 +6,10 @@ import {
   type OpenTileRequest,
   type TilePageState,
   type TileSnapshot,
+  type FindResult,
+  type ShortcutEvent,
+  type PermissionRequest,
+  type DownloadItemInfo,
   type Unsubscribe,
   type ZoomDirection,
 } from '../shared/ipc';
@@ -46,6 +50,25 @@ const api: EaselApi = {
     onFocused: (listener) => subscribe<string>(IpcChannel.tileFocused, listener),
     onZoomRequest: (listener) => subscribe<ZoomDirection>(IpcChannel.canvasZoomRequest, listener),
     onSnapshot: (listener) => subscribe<TileSnapshot>(IpcChannel.tileSnapshot, listener),
+    find: (id, text, options) => ipcRenderer.send(IpcChannel.tileFind, id, text, options),
+    stopFind: (id) => ipcRenderer.send(IpcChannel.tileStopFind, id),
+    onFindResult: (listener) => subscribe<FindResult>(IpcChannel.tileFindResult, listener),
+    toggleDevtools: (id) => ipcRenderer.send(IpcChannel.tileDevtools, id),
+    focusPage: (id) => ipcRenderer.send(IpcChannel.tileFocusPage, id),
+    onShortcut: (listener) => subscribe<ShortcutEvent>(IpcChannel.shortcut, listener),
+  },
+  permissions: {
+    onRequest: (listener) => subscribe<PermissionRequest>(IpcChannel.permissionRequest, listener),
+    reply: (requestId, allow) => ipcRenderer.send(IpcChannel.permissionReply, requestId, allow),
+  },
+  downloads: {
+    list: () => ipcRenderer.invoke(IpcChannel.downloadList),
+    onUpdate: (listener) => subscribe<DownloadItemInfo>(IpcChannel.downloadUpdate, listener),
+    cancel: (id) => ipcRenderer.send(IpcChannel.downloadCancel, id),
+    showInFolder: (id) => ipcRenderer.send(IpcChannel.downloadShow, id),
+  },
+  history: {
+    search: (query) => ipcRenderer.invoke(IpcChannel.historySearch, query),
   },
   board: {
     load: () => ipcRenderer.invoke(IpcChannel.boardLoad),

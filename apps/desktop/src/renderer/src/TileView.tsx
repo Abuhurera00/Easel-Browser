@@ -9,7 +9,9 @@ import {
 } from 'react';
 import { TILE_BAR_HEIGHT, type Tile } from '@easel/canvas-core';
 import type { TilePageState } from '../../shared/ipc';
+import type { FindResult } from '../../shared/ipc';
 import { normalizeAddress } from '../../shared/url';
+import { FindBar } from './FindBar';
 
 export interface TileCommands {
   submitAddress(id: string, url: string): void;
@@ -17,6 +19,8 @@ export interface TileCommands {
   goForward(id: string): void;
   reload(id: string): void;
   focus(id: string): void;
+  find(id: string, text: string, options: { forward: boolean; findNext: boolean }): void;
+  closeFind(id: string): void;
 }
 
 interface TileViewProps {
@@ -29,6 +33,11 @@ interface TileViewProps {
   snapshot: string | undefined;
   /** The page is unloaded to save memory; it reloads when it comes back into view. */
   hibernated: boolean;
+  /** Find-in-page is open; `findResult` is its latest count. */
+  finding: boolean;
+  findResult: FindResult | undefined;
+  /** Position in the stack; higher is on top. */
+  stackIndex: number;
   commands: TileCommands;
 }
 
@@ -53,6 +62,9 @@ export const TileView = memo(function TileView({
   pageHidden,
   snapshot,
   hibernated,
+  finding,
+  findResult,
+  stackIndex,
   commands,
 }: TileViewProps) {
   const currentUrl = page?.url || tile.url || '';
@@ -90,6 +102,7 @@ export const TileView = memo(function TileView({
         transform: `translate(${tile.x}px, ${tile.y}px)`,
         width: tile.width,
         height: tile.height,
+        zIndex: stackIndex,
       }}
     >
       <div className="tile__bar" style={{ height: TILE_BAR_HEIGHT }}>
@@ -129,21 +142,29 @@ export const TileView = memo(function TileView({
         >
           {page?.loading ? '×' : '↻'}
         </button>
-        <form className="tile__address" onSubmit={handleSubmit}>
-          <input
-            ref={inputRef}
-            data-interactive
-            className="tile__input"
-            value={draft ?? currentUrl}
-            placeholder="Search or enter address"
-            spellCheck={false}
-            aria-label="Address"
-            onChange={(event) => setDraft(event.target.value)}
-            onFocus={(event) => event.currentTarget.select()}
-            onBlur={() => setDraft(null)}
-            onKeyDown={handleKeyDown}
+        {finding ? (
+          <FindBar
+            result={findResult}
+            onSearch={(text, options) => commands.find(tile.id, text, options)}
+            onClose={() => commands.closeFind(tile.id)}
           />
-        </form>
+        ) : (
+          <form className="tile__address" onSubmit={handleSubmit}>
+            <input
+              ref={inputRef}
+              data-interactive
+              className="tile__input"
+              value={draft ?? currentUrl}
+              placeholder="Search or enter address"
+              spellCheck={false}
+              aria-label="Address"
+              onChange={(event) => setDraft(event.target.value)}
+              onFocus={(event) => event.currentTarget.select()}
+              onBlur={() => setDraft(null)}
+              onKeyDown={handleKeyDown}
+            />
+          </form>
+        )}
         <button
           type="button"
           className="tile__nav"

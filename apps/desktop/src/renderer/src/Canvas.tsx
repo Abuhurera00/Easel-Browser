@@ -36,6 +36,11 @@ import {
   type Tile,
 } from '@easel/canvas-core';
 import { DEFAULT_BOARD_ID, type StoredBoard } from '../../shared/board';
+import type { FindResult, PermissionRequest } from '../../shared/ipc';
+import { matchShortcut, type ShortcutAction } from '../../shared/shortcuts';
+import { CommandPalette, type PaletteChoice } from './CommandPalette';
+import { Downloads } from './Downloads';
+import { PermissionPrompts } from './PermissionPrompts';
 import { TrailsLayer } from './TrailsLayer';
 import { useCameraAnimation } from './useCameraAnimation';
 import { TileView, type TileCommands } from './TileView';
@@ -43,6 +48,7 @@ import { TileLabels } from './TileLabels';
 import { useLiveTiles } from './useLiveTiles';
 import { SelectionOverlay } from './SelectionOverlay';
 import { Toolbar } from './Toolbar';
+import { useStableOrder } from './useStableOrder';
 import { useViewportSize } from './useViewportSize';
 
 const GRID_SIZE = 32;
@@ -121,12 +127,20 @@ export function Canvas() {
     latest.current = { board, camera, viewport };
   });
 
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [downloadsOpen, setDownloadsOpen] = useState(false);
+  const [findTileId, setFindTileId] = useState<string | null>(null);
+  const [findResults, setFindResults] = useState<ReadonlyMap<string, FindResult>>(new Map());
+  const [permissionRequests, setPermissionRequests] = useState<PermissionRequest[]>([]);
+
   const tilesApi = window.easel.tiles;
+  // Live pages are native views drawn above the shell UI; hide them while an overlay is open.
   const { pages, snapshots, layouts, hibernated, restore } = useLiveTiles(
     board.tiles,
     camera,
     viewport,
     dispatch,
+    paletteOpen || downloadsOpen,
   );
   const animateCamera = useCameraAnimation(setCamera);
   /** Camera to return to when leaving focus mode. */
@@ -167,9 +181,20 @@ export function Canvas() {
       goForward: (id) => tilesApi.goForward(id),
       reload: (id) => tilesApi.reload(id),
       focus: (id) => focusTile(id),
+      find: (id, text, options) => tilesApi.find(id, text, options),
+      closeFind: (id) => {
+        tilesApi.stopFind(id);
+        setFindTileId(null);
+        tilesApi.focusPage(id);
+      },
     }),
     [tilesApi, focusTile],
   );
+
+  // Tiles are drawn in a fixed DOM order and stacked with z-index (see useStableOrder).
+  const renderOrder = useStableOrder(board.tiles.map((tile) => tile.id));
+  const stacking = new Map(board.tiles.map((tile, index) => [tile.id, index]));
+  const tilesById = new Map(board.tiles.map((tile) => [tile.id, tile]));
 
   const selectedSet = new Set(board.selectedIds);
   const selectedTiles = board.tiles.filter((tile) => selectedSet.has(tile.id));
@@ -321,9 +346,124 @@ export function Canvas() {
     };
   }, [tilesApi, zoomBy]);
 
+  // App shortcuts, from the shell UI or forwarded from a focused page.
+  const runShortcut = useCallback(
+    (action: ShortcutAction, fromTileId: string | null) => {
+      const { board: currentBoard } = latest.current;
+      const selectedId =
+        currentBoard.selectedIds.length === 1 ? currentBoard.selectedIds[0] : undefined;
+      const targetId = fromTileId ?? selectedId ?? null;
+      const target = currentBoard.tiles.find((tile) => tile.id === targetId);
+
+      switch (action) {
+        case 'palette':
+          setDownloadsOpen(false);
+          setPaletteOpen((open) => !open);
+          return;
+        case 'newTile':
+          addTileAtScreen(viewportCenter());
+          return;
+        case 'closeTile':
+          if (target) dispatch({ type: 'removeTiles', ids: [target.id] });
+          return;
+        case 'find':
+          if (target?.url) {
+            dispatch({ type: 'select', ids: [target.id] });
+            setFindTileId(target.id);
+          }
+          return;
+        case 'focusAddress':
+          if (target) {
+            dispatch({ type: 'select', ids: [target.id] });
+            requestAnimationFrame(() =>
+              document
+                .querySelector<HTMLInputElement>(`.tile[data-tile-id="${target.id}"] .tile__input`)
+                ?.focus(),
+            );
+          }
+          return;
+        case 'reload':
+          if (target?.url) tilesApi.reload(target.id);
+          return;
+        case 'back':
+          if (target) tilesApi.goBack(target.id);
+          return;
+        case 'forward':
+          if (target) tilesApi.goForward(target.id);
+          return;
+        case 'devtools':
+          if (target?.url) tilesApi.toggleDevtools(target.id);
+          return;
+        case 'zoomIn':
+          zoomBy(1.25);
+          return;
+        case 'zoomOut':
+          zoomBy(0.8);
+          return;
+        case 'zoomReset':
+          resetZoom();
+          return;
+        case 'zoomFit':
+          zoomToFit();
+          return;
+      }
+    },
+    [addTileAtScreen, resetZoom, tilesApi, viewportCenter, zoomBy, zoomToFit],
+  );
+
+  useEffect(() => {
+    const offShortcut = tilesApi.onShortcut(({ action, tileId }) => runShortcut(action, tileId));
+    const offFind = tilesApi.onFindResult((result) =>
+      setFindResults((current) => new Map(current).set(result.id, result)),
+    );
+    const offPermission = window.easel.permissions.onRequest((request) =>
+      setPermissionRequests((current) => [...current, request]),
+    );
+    return () => {
+      offShortcut();
+      offFind();
+      offPermission();
+    };
+  }, [tilesApi, runShortcut]);
+
+  const replyToPermission = useCallback((requestId: string, allow: boolean) => {
+    window.easel.permissions.reply(requestId, allow);
+    setPermissionRequests((current) => current.filter((r) => r.requestId !== requestId));
+  }, []);
+
+  const choosePaletteItem = useCallback(
+    (choice: PaletteChoice) => {
+      setPaletteOpen(false);
+      if (choice.kind === 'tile') {
+        focusTile(choice.id);
+        return;
+      }
+      const center = screenToCanvas(latest.current.camera, viewportCenter());
+      const tile = { ...createTile(center), url: choice.url };
+      dispatch({ type: 'addTile', tile });
+      dispatch({ type: 'select', ids: [tile.id] });
+    },
+    [focusTile, viewportCenter],
+  );
+
   // Keyboard shortcuts.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      const action = matchShortcut(
+        {
+          key: event.key,
+          ctrl: event.ctrlKey,
+          meta: event.metaKey,
+          alt: event.altKey,
+          shift: event.shiftKey,
+        },
+        window.easel.platform,
+      );
+      if (action) {
+        event.preventDefault();
+        runShortcut(action, null);
+        return;
+      }
       if (isEditableTarget(event.target)) return;
       const mod = event.ctrlKey || event.metaKey;
       const { board: currentBoard } = latest.current;
@@ -345,15 +485,6 @@ export function Canvas() {
         addTileAtScreen(viewportCenter());
       } else if (event.shiftKey && event.code === 'Digit1') {
         zoomToFit();
-      } else if (mod && event.key === '0') {
-        event.preventDefault();
-        resetZoom();
-      } else if (mod && (event.key === '=' || event.key === '+')) {
-        event.preventDefault();
-        zoomBy(1.25);
-      } else if (mod && event.key === '-') {
-        event.preventDefault();
-        zoomBy(0.8);
       }
     };
     const onKeyUp = (event: KeyboardEvent) => {
@@ -368,7 +499,7 @@ export function Canvas() {
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onBlur);
     };
-  }, [addTileAtScreen, focusTile, leaveFocus, resetZoom, viewportCenter, zoomBy, zoomToFit]);
+  }, [addTileAtScreen, focusTile, leaveFocus, runShortcut, viewportCenter, zoomToFit]);
 
   function hoverCursor(canvasPoint: Point): string {
     if (spaceHeld) return 'grab';
@@ -570,18 +701,24 @@ export function Canvas() {
           }}
         >
           <TrailsLayer tiles={board.tiles} />
-          {board.tiles.map((tile) => (
-            <TileView
-              key={tile.id}
-              tile={tile}
-              page={pages.get(tile.id)}
-              selected={selectedSet.has(tile.id)}
-              pageHidden={hiddenPages.has(tile.id) || hibernated.has(tile.id)}
-              snapshot={snapshots.get(tile.id)}
-              hibernated={hibernated.has(tile.id)}
-              commands={commands}
-            />
-          ))}
+          {renderOrder.map((id) => {
+            const tile = tilesById.get(id);
+            return tile ? (
+              <TileView
+                key={tile.id}
+                tile={tile}
+                page={pages.get(tile.id)}
+                selected={selectedSet.has(tile.id)}
+                pageHidden={hiddenPages.has(tile.id) || hibernated.has(tile.id)}
+                snapshot={snapshots.get(tile.id)}
+                hibernated={hibernated.has(tile.id)}
+                finding={findTileId === tile.id}
+                findResult={findResults.get(tile.id)}
+                stackIndex={stacking.get(tile.id) ?? 0}
+                commands={commands}
+              />
+            ) : null;
+          })}
         </div>
         <TileLabels camera={camera} tiles={board.tiles} pages={pages} />
         <SelectionOverlay
@@ -594,6 +731,27 @@ export function Canvas() {
           <div className="empty-hint">Double-click anywhere or press N to add a tile.</div>
         )}
       </div>
+      <PermissionPrompts
+        camera={camera}
+        tiles={board.tiles}
+        requests={permissionRequests.filter((request) => pages.has(request.tileId))}
+        onReply={replyToPermission}
+      />
+      <Downloads
+        open={downloadsOpen}
+        onOpenChange={(open) => {
+          setDownloadsOpen(open);
+          if (open) setPaletteOpen(false);
+        }}
+      />
+      {paletteOpen && (
+        <CommandPalette
+          tiles={board.tiles}
+          snapshots={snapshots}
+          onChoose={choosePaletteItem}
+          onClose={() => setPaletteOpen(false)}
+        />
+      )}
       <Toolbar
         zoom={camera.zoom}
         tileCount={board.tiles.length}

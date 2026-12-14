@@ -25,12 +25,14 @@ test('canvas: select, move, resize, add and delete tiles', async () => {
   await expect(page.locator('.selection')).toHaveCount(1);
   await expect(page.locator('.handle')).toHaveCount(8);
 
-  // Move by dragging. The clicked tile is brought to the front (last in the DOM).
+  // Move by dragging. The clicked tile is brought to the front (top of the stack); its DOM
+  // position stays put so a click in progress is never cancelled.
   await page.mouse.move(before.x + 40, before.y + 100);
   await page.mouse.down();
   await page.mouse.move(before.x + 140, before.y + 150, { steps: 8 });
   await page.mouse.up();
-  const moved = await tileBox(page, 2);
+  const moved = await tileBox(page, 0);
+  await expect(page.locator('.tile').nth(0)).toHaveCSS('z-index', '2');
   expect(moved.x).toBeCloseTo(before.x + 100, 0);
   expect(moved.y).toBeCloseTo(before.y + 50, 0);
 
@@ -41,7 +43,7 @@ test('canvas: select, move, resize, add and delete tiles', async () => {
   await page.mouse.down();
   await page.mouse.move(handle.x + 60, handle.y + 40, { steps: 8 });
   await page.mouse.up();
-  const resized = await tileBox(page, 2);
+  const resized = await tileBox(page, 0);
   expect(resized.width).toBeGreaterThan(moved.width + 40);
   expect(resized.height).toBeGreaterThan(moved.height + 25);
 

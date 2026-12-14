@@ -10,7 +10,28 @@ actually running.
 Not an AI browser. Fast, local-first, private, hackable.
 
 > **Status:** early development. Live web pages on an infinite canvas, link trails, snapshots,
-> hibernation and session restore work. Browser basics (downloads, find, permissions) are next.
+> hibernation, session restore, find, downloads, permission prompts and a Ctrl+K palette work.
+> The first release (v0.1, Windows installer) is next.
+
+## Keyboard shortcuts
+
+Use Cmd instead of Ctrl on macOS. They work while a page has focus too.
+
+| Keys                     | Action                                      |
+| ------------------------ | ------------------------------------------- |
+| Ctrl+K                   | Search open tiles and history, or go to URL |
+| Ctrl+T / N               | New tile                                    |
+| Ctrl+W                   | Close tile                                  |
+| Ctrl+L                   | Edit the tile's address                     |
+| Ctrl+F                   | Find in page                                |
+| Alt+Left / Alt+Right     | Back / forward                              |
+| Ctrl+R / F5              | Reload                                      |
+| F12 / Ctrl+Shift+I       | Developer tools                             |
+| Enter / Esc              | Focus the selected tile / leave focus       |
+| Ctrl+= / Ctrl+- / Ctrl+0 | Zoom in / out / reset                       |
+| Shift+1                  | Fit all tiles                               |
+| Space + drag             | Pan                                         |
+
 > See [PLAN.md](PLAN.md) for the roadmap.
 
 ## Platforms
