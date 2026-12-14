@@ -59,4 +59,19 @@ describe('boardReducer', () => {
   it('clears the selection', () => {
     expect(boardReducer(boardWith('a'), { type: 'clearSelection' }).selectedIds).toEqual([]);
   });
+
+  it('updates a tile title and url', () => {
+    const state = boardWith('a', 'b');
+    const next = boardReducer(state, {
+      type: 'updateTile',
+      id: 'a',
+      patch: { title: 'Hello', url: 'https://example.com/' },
+    });
+    expect(next.tiles[0]).toMatchObject({ title: 'Hello', url: 'https://example.com/' });
+    expect(next.tiles[1]).toBe(state.tiles[1]);
+    expect(boardReducer(next, { type: 'updateTile', id: 'a', patch: { title: 'Hello' } })).toBe(
+      next,
+    );
+    expect(boardReducer(next, { type: 'updateTile', id: 'zzz', patch: { title: 'x' } })).toBe(next);
+  });
 });

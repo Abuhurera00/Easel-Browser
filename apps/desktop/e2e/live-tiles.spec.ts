@@ -1,0 +1,124 @@
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { resolve } from 'node:path';
+import { expect, test } from '@playwright/test';
+import { appDir, launchApp, nativeViews, runInPage } from './helpers';
+
+const pages: Record<string, string> = {
+  '/one': `<title>Easel Test One</title><h1>One</h1>
+    <a id="new" href="/two" target="_blank">open two in a new tile</a>
+    <a id="same" href="/three">go to three</a>`,
+  '/two': '<title>Easel Test Two</title><h1>Two</h1>',
+  '/three': '<title>Easel Test Three</title><h1>Three</h1>',
+};
+
+let server: Server;
+let origin: string;
+
+test.beforeAll(async () => {
+  server = createServer((request, response) => {
+    const body = pages[request.url ?? ''];
+    response.writeHead(body ? 200 : 404, { 'content-type': 'text/html; charset=utf-8' });
+    response.end(body ?? 'not found');
+  });
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+  origin = `127.0.0.1:${(server.address() as AddressInfo).port}`;
+});
+
+test.afterAll(() => {
+  server.close();
+});
+
+test('live tiles: load pages, follow the canvas, open links as tiles', async () => {
+  const { app, page } = await launchApp();
+
+  // New tile, type an address (no scheme), page loads.
+  await page.mouse.dblclick(400, 320);
+  const input = page.locator('.tile__input');
+  await expect(input).toBeFocused();
+  await input.fill(`${origin}/one`);
+  await input.press('Enter');
+  await expect(page.locator('.tile-label__title')).toHaveText('Easel Test One');
+
+  // The native page view sits exactly over the tile body.
+  const body = await page.locator('.tile__body').boundingBox();
+  if (!body) throw new Error('tile body not visible');
+  let [view] = await nativeViews(app);
+  expect(view?.visible).toBe(true);
+  expect(view?.url).toBe(`http://${origin}/one`);
+  expect(Math.abs((view?.bounds.x ?? 0) - body.x)).toBeLessThanOrEqual(3);
+  expect(Math.abs((view?.bounds.y ?? 0) - body.y)).toBeLessThanOrEqual(3);
+  expect(Math.abs((view?.bounds.width ?? 0) - body.width)).toBeLessThanOrEqual(3);
+  expect(Math.abs((view?.bounds.height ?? 0) - body.height)).toBeLessThanOrEqual(3);
+
+  // Panning the canvas moves the page with it.
+  const yBefore = view?.bounds.y ?? 0;
+  await page.mouse.move(1200, 100);
+  await page.mouse.wheel(0, 200);
+  await expect.poll(async () => (await nativeViews(app))[0]?.bounds.y).toBeLessThan(yBefore - 100);
+
+  // Zooming the canvas zooms the page by the same factor.
+  await page.keyboard.down('Control');
+  await page.mouse.wheel(0, 300);
+  await page.keyboard.up('Control');
+  const zoomText = (await page.locator('.toolbar__zoom').textContent()) ?? '';
+  const zoom = Number.parseInt(zoomText, 10) / 100;
+  expect(zoom).toBeLessThan(1);
+  await expect
+    .poll(async () => (await nativeViews(app))[0]?.zoomFactor ?? 0)
+    .toBeCloseTo(Math.max(zoom, 0.25), 1);
+
+  // Zooming far out hides the live page and shows the title instead.
+  for (let i = 0; i < 6; i += 1) await page.keyboard.press('Control+-');
+  await expect.poll(async () => (await nativeViews(app))[0]?.visible).toBe(false);
+  await expect(page.locator('.tile__hint--large')).toHaveText('Easel Test One');
+  await page.keyboard.press('Control+0');
+  await expect.poll(async () => (await nativeViews(app))[0]?.visible).toBe(true);
+
+  // A target=_blank link opens a new tile beside its parent.
+  const parentId = await page.locator('.tile').first().getAttribute('data-tile-id');
+  await runInPage(app, '/one', "document.getElementById('new').click()");
+  await expect(page.locator('.tile')).toHaveCount(2);
+  const childId = await page
+    .locator(`.tile:not([data-tile-id="${parentId}"])`)
+    .getAttribute('data-tile-id');
+  const parentTile = page.locator(`.tile[data-tile-id="${parentId}"]`);
+  const childTile = page.locator(`.tile[data-tile-id="${childId}"]`);
+  const label = (id: string | null) => page.locator(`[data-label-for="${id}"] .tile-label__title`);
+  await expect(label(childId)).toHaveText('Easel Test Two');
+  const [parentBox, childBox] = await Promise.all([
+    parentTile.boundingBox(),
+    childTile.boundingBox(),
+  ]);
+  expect(childBox!.x).toBeGreaterThan(parentBox!.x + parentBox!.width);
+  expect(await nativeViews(app)).toHaveLength(2);
+
+  // Bring everything into view.
+  await page.keyboard.press('Shift+Digit1');
+  await expect(parentTile.locator('.tile__bar')).toBeInViewport();
+
+  // In-page navigation, then the tile's Back button.
+  await runInPage(app, '/one', "document.getElementById('same').click()");
+  await expect(label(parentId)).toHaveText('Easel Test Three');
+  await parentTile.getByRole('button', { name: 'Back' }).click();
+  await expect(label(parentId)).toHaveText('Easel Test One');
+  await expect(parentTile.getByRole('button', { name: 'Forward' })).toBeEnabled();
+
+  // Typing a new address in an existing tile navigates it.
+  const childInput = childTile.locator('.tile__input');
+  await childInput.fill(`http://${origin}/three`);
+  await childInput.press('Enter');
+  await expect(label(childId)).toHaveText('Easel Test Three');
+
+  // Deleting a tile destroys its page view.
+  await childTile.getByRole('button', { name: 'Reload' }).click();
+  await expect(page.locator('.selection')).toHaveCount(1);
+  await page.keyboard.press('Delete');
+  await expect(page.locator('.tile')).toHaveCount(1);
+  await expect.poll(async () => (await nativeViews(app)).length).toBe(1);
+
+  await page.screenshot({ path: resolve(appDir, 'test-results/live-tiles.png') });
+  view = (await nativeViews(app))[0];
+  expect(view?.visible).toBe(true);
+  await app.close();
+});

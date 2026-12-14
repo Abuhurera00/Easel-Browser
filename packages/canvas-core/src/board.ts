@@ -11,6 +11,7 @@ export type BoardAction =
   | { type: 'addTile'; tile: Tile }
   | { type: 'removeTiles'; ids: readonly string[] }
   | { type: 'setRects'; rects: Readonly<Record<string, Rect>> }
+  | { type: 'updateTile'; id: string; patch: Partial<Pick<Tile, 'title' | 'url'>> }
   | { type: 'bringToFront'; ids: readonly string[] }
   | { type: 'select'; ids: readonly string[] }
   | { type: 'selectAll' }
@@ -49,6 +50,22 @@ export function boardReducer(state: BoardState, action: BoardAction): BoardState
         return { ...tile, x: rect.x, y: rect.y, width: rect.width, height: rect.height };
       });
       return changed ? { ...state, tiles } : state;
+    }
+
+    case 'updateTile': {
+      const index = state.tiles.findIndex((tile) => tile.id === action.id);
+      const tile = state.tiles[index];
+      if (!tile) return state;
+      const changed = (Object.keys(action.patch) as (keyof typeof action.patch)[]).some(
+        (key) => action.patch[key] !== undefined && action.patch[key] !== tile[key],
+      );
+      if (!changed) return state;
+      const next: Tile = { ...tile };
+      if (action.patch.title !== undefined) next.title = action.patch.title;
+      if (action.patch.url !== undefined) next.url = action.patch.url;
+      const tiles = [...state.tiles];
+      tiles[index] = next;
+      return { ...state, tiles };
     }
 
     case 'bringToFront': {

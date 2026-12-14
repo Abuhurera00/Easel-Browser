@@ -1,7 +1,13 @@
 import { join } from 'node:path';
-import { app, BrowserWindow, shell } from 'electron';
+import { app, BrowserWindow, Menu, shell } from 'electron';
+import { registerIpc } from './ipc';
+import { TileManager } from './tiles';
 
 const isSmokeTest = process.env.EASEL_SMOKE_TEST === '1';
+
+// Tests run with a throwaway profile so they never touch (or lock) the real one.
+const userDataOverride = process.env.EASEL_USER_DATA_DIR;
+if (userDataOverride) app.setPath('userData', userDataOverride);
 
 function createMainWindow(): BrowserWindow {
   const window = new BrowserWindow({
@@ -32,12 +38,19 @@ function createMainWindow(): BrowserWindow {
   });
   window.webContents.on('will-navigate', (event) => event.preventDefault());
 
+  const tiles = new TileManager(window);
+  const unregisterIpc = registerIpc(window, tiles);
+  // If the shell UI reloads, its tiles are gone; drop the orphaned page views.
+  window.webContents.on('did-start-loading', () => tiles.destroyAll());
+  window.on('close', () => tiles.destroyAll());
+  window.on('closed', () => unregisterIpc());
+
   if (isSmokeTest) {
     window.webContents.once('did-finish-load', async () => {
       // Give React a moment, then confirm the UI rendered and the preload bridge is present.
       await new Promise((resolve) => setTimeout(resolve, 500));
       const ok = await window.webContents.executeJavaScript(
-        "Boolean(window.easel && document.querySelector('.tile'))",
+        "Boolean(window.easel && document.querySelector('.canvas'))",
       );
       if (ok) {
         console.log('EASEL_SMOKE_OK');
@@ -75,6 +88,8 @@ if (!app.requestSingleInstanceLock()) {
   });
 
   void app.whenReady().then(() => {
+    // No default menu: its shortcuts (reload, page zoom) would act on the shell or a tile directly.
+    Menu.setApplicationMenu(null);
     createMainWindow();
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) createMainWindow();

@@ -78,22 +78,132 @@ body,
 .tile__bar {
   display: flex;
   align-items: center;
-  height: 36px;
-  padding: 0 12px;
+  gap: 2px;
+  padding: 0 8px 0 6px;
   background: var(--tile-bar);
   border-bottom: 1px solid var(--tile-border);
   font-size: 13px;
   color: var(--muted);
+  flex: none;
 }
 
-.tile__title {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+.tile__nav {
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.tile__nav:hover:not(:disabled) {
+  background: var(--accent-soft);
+}
+
+.tile__nav:disabled {
+  color: var(--muted);
+  opacity: 0.4;
+  cursor: default;
+}
+
+.tile__address {
+  flex: 1;
+  min-width: 0;
+  margin-left: 4px;
+}
+
+.tile__input {
+  width: 100%;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: rgba(31, 29, 26, 0.05);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  outline: none;
+  user-select: text;
+}
+
+.tile__input:focus {
+  border-color: var(--accent);
+  background: #fff;
 }
 
 .tile__body {
   flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  text-align: center;
+}
+
+.tile__hint {
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.tile__hint--large {
+  font-size: 28px;
+  color: var(--ink);
+}
+
+.tile-label {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 22px;
+  padding: 0 2px;
+  font-size: 12px;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.tile-label__icon {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  border-radius: 3px;
+}
+
+.tile-label__icon--empty {
+  background: var(--dot);
+}
+
+.tile-label__title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tile-label__host {
+  flex: none;
+  color: var(--muted);
+}
+
+.tile-label__spinner {
+  width: 10px;
+  height: 10px;
+  flex: none;
+  border: 2px solid var(--dot);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .overlay {
@@ -106,6 +216,8 @@ body,
   position: absolute;
   top: 0;
   left: 0;
+  margin: -2px 0 0 -2px;
+  box-sizing: content-box;
   border: 2px solid var(--accent);
   border-radius: 10px;
 }

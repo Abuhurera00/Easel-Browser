@@ -1,13 +1,80 @@
-import { memo } from 'react';
-import type { Tile } from '@easel/canvas-core';
+import {
+  memo,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+  type MouseEvent,
+} from 'react';
+import { TILE_BAR_HEIGHT, type Tile } from '@easel/canvas-core';
+import type { TilePageState } from '../../shared/ipc';
+import { normalizeAddress } from '../../shared/url';
+
+export interface TileCommands {
+  submitAddress(id: string, url: string): void;
+  goBack(id: string): void;
+  goForward(id: string): void;
+  reload(id: string): void;
+}
 
 interface TileViewProps {
   tile: Tile;
+  page: TilePageState | undefined;
   selected: boolean;
+  /** The live page is hidden (zoomed out too far or offscreen). */
+  pageHidden: boolean;
+  commands: TileCommands;
+}
+
+function displayHost(url: string): string {
+  try {
+    return new URL(url).host;
+  } catch {
+    return url;
+  }
+}
+
+/** Clicking a nav button should not pull keyboard focus away from the canvas. */
+function keepFocus(event: MouseEvent) {
+  event.preventDefault();
 }
 
 /** One tile, drawn in canvas units inside the transformed world layer. */
-export const TileView = memo(function TileView({ tile, selected }: TileViewProps) {
+export const TileView = memo(function TileView({
+  tile,
+  page,
+  selected,
+  pageHidden,
+  commands,
+}: TileViewProps) {
+  const currentUrl = page?.url || tile.url || '';
+  const [draft, setDraft] = useState<string | null>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  // A brand-new tile starts with the cursor in its address bar.
+  useEffect(() => {
+    if (!tile.url) inputRef.current?.focus();
+  }, [tile.url]);
+
+  function handleSubmit(event: FormEvent) {
+    event.preventDefault();
+    const url = normalizeAddress(draft ?? currentUrl);
+    if (!url) return;
+    commands.submitAddress(tile.id, url);
+    setDraft(null);
+    inputRef.current?.blur();
+  }
+
+  function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.key === 'Escape') {
+      setDraft(null);
+      event.currentTarget.blur();
+    }
+  }
+
+  const hasPage = Boolean(tile.url);
+
   return (
     <div
       className={selected ? 'tile tile--selected' : 'tile'}
@@ -18,10 +85,67 @@ export const TileView = memo(function TileView({ tile, selected }: TileViewProps
         height: tile.height,
       }}
     >
-      <div className="tile__bar">
-        <span className="tile__title">{tile.title}</span>
+      <div className="tile__bar" style={{ height: TILE_BAR_HEIGHT }}>
+        <button
+          type="button"
+          className="tile__nav"
+          data-interactive
+          onMouseDown={keepFocus}
+          disabled={!page?.canGoBack}
+          onClick={() => commands.goBack(tile.id)}
+          aria-label="Back"
+          title="Back"
+        >
+          ‹
+        </button>
+        <button
+          type="button"
+          className="tile__nav"
+          data-interactive
+          onMouseDown={keepFocus}
+          disabled={!page?.canGoForward}
+          onClick={() => commands.goForward(tile.id)}
+          aria-label="Forward"
+          title="Forward"
+        >
+          ›
+        </button>
+        <button
+          type="button"
+          className="tile__nav"
+          data-interactive
+          onMouseDown={keepFocus}
+          disabled={!hasPage}
+          onClick={() => commands.reload(tile.id)}
+          aria-label="Reload"
+          title="Reload"
+        >
+          {page?.loading ? '×' : '↻'}
+        </button>
+        <form className="tile__address" onSubmit={handleSubmit}>
+          <input
+            ref={inputRef}
+            data-interactive
+            className="tile__input"
+            value={draft ?? currentUrl}
+            placeholder="Search or enter address"
+            spellCheck={false}
+            aria-label="Address"
+            onChange={(event) => setDraft(event.target.value)}
+            onFocus={(event) => event.currentTarget.select()}
+            onBlur={() => setDraft(null)}
+            onKeyDown={handleKeyDown}
+          />
+        </form>
       </div>
-      <div className="tile__body" />
+      <div className="tile__body">
+        {!hasPage && <span className="tile__hint">Type an address to open a page</span>}
+        {hasPage && pageHidden && (
+          <span className="tile__hint tile__hint--large">
+            {page?.title || displayHost(currentUrl)}
+          </span>
+        )}
+      </div>
     </div>
   );
 });

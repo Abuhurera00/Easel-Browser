@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useReducer,
   useRef,
   useState,
@@ -20,6 +21,7 @@ import {
   itemsInRect,
   MIN_TILE_SIZE,
   panBy,
+  placeBeside,
   rectFromPoints,
   rectUnion,
   resizeRect,
@@ -33,7 +35,9 @@ import {
   type ResizeHandle,
   type Tile,
 } from '@easel/canvas-core';
-import { TileView } from './TileView';
+import { TileView, type TileCommands } from './TileView';
+import { TileLabels } from './TileLabels';
+import { useLiveTiles } from './useLiveTiles';
 import { SelectionOverlay } from './SelectionOverlay';
 import { Toolbar } from './Toolbar';
 import { useViewportSize } from './useViewportSize';
@@ -56,13 +60,10 @@ type Gesture =
   | { kind: 'resize'; id: string; handle: ResizeHandle; startCanvas: Point; original: Rect }
   | { kind: 'marquee'; startCanvas: Point; additive: boolean; baseSelection: string[] };
 
-let tileCounter = 0;
-
 function createTile(center: Point): Tile {
-  tileCounter += 1;
   return {
     id: crypto.randomUUID(),
-    title: `Tile ${tileCounter}`,
+    title: 'New tile',
     x: center.x - DEFAULT_TILE_SIZE.width / 2,
     y: center.y - DEFAULT_TILE_SIZE.height / 2,
     width: DEFAULT_TILE_SIZE.width,
@@ -71,12 +72,7 @@ function createTile(center: Point): Tile {
 }
 
 function initialBoard(): BoardState {
-  const tiles = [
-    createTile({ x: 0, y: 0 }),
-    createTile({ x: 560, y: 80 }),
-    createTile({ x: 240, y: 440 }),
-  ];
-  return { tiles, selectedIds: [] };
+  return { tiles: [], selectedIds: [] };
 }
 
 function isEditableTarget(target: EventTarget | null): boolean {
@@ -102,6 +98,24 @@ export function Canvas() {
   useLayoutEffect(() => {
     latest.current = { board, camera, viewport };
   });
+
+  const tilesApi = window.easel.tiles;
+  const { pages, layouts } = useLiveTiles(board.tiles, camera, viewport, dispatch);
+  const hiddenPages = new Set(layouts.filter((layout) => !layout.visible).map((l) => l.id));
+
+  const commands = useMemo<TileCommands>(
+    () => ({
+      submitAddress: (id, url) => {
+        const tile = latest.current.board.tiles.find((candidate) => candidate.id === id);
+        if (tile?.url) tilesApi.navigate(id, url);
+        else dispatch({ type: 'updateTile', id, patch: { url } });
+      },
+      goBack: (id) => tilesApi.goBack(id),
+      goForward: (id) => tilesApi.goForward(id),
+      reload: (id) => tilesApi.reload(id),
+    }),
+    [tilesApi],
+  );
 
   const selectedSet = new Set(board.selectedIds);
   const selectedTiles = board.tiles.filter((tile) => selectedSet.has(tile.id));
@@ -168,6 +182,35 @@ export function Canvas() {
     element.addEventListener('wheel', onWheel, { passive: false });
     return () => element.removeEventListener('wheel', onWheel);
   }, [toLocal]);
+
+  // Events from live pages.
+  useEffect(() => {
+    const offOpen = tilesApi.onOpenRequest(({ parentId, url }) => {
+      const parent = latest.current.board.tiles.find((tile) => tile.id === parentId);
+      if (!parent) return;
+      const rect = placeBeside(
+        parent,
+        { width: parent.width, height: parent.height },
+        latest.current.board.tiles,
+      );
+      dispatch({
+        type: 'addTile',
+        tile: { id: crypto.randomUUID(), title: 'New tile', url, parentId, ...rect },
+      });
+    });
+    const offFocus = tilesApi.onFocused((id) => {
+      dispatch({ type: 'select', ids: [id] });
+      dispatch({ type: 'bringToFront', ids: [id] });
+    });
+    const offZoom = tilesApi.onZoomRequest((direction) =>
+      zoomBy(direction === 'in' ? 1.1 : 1 / 1.1),
+    );
+    return () => {
+      offOpen();
+      offFocus();
+      offZoom();
+    };
+  }, [tilesApi, zoomBy]);
 
   // Keyboard shortcuts.
   useEffect(() => {
@@ -236,10 +279,25 @@ export function Canvas() {
       return;
     }
     if (event.button !== 0) return;
+
+    // Resize handles win over whatever is underneath them.
+    const handle = singleSelected
+      ? handleAt(singleSelected, canvasPoint, HANDLE_TOLERANCE_PX / camera.zoom)
+      : undefined;
+
+    // Otherwise buttons and the address bar inside a tile handle their own input.
+    const target = event.target instanceof Element ? event.target : null;
+    if (!handle && target?.closest('[data-interactive]')) {
+      const id = target.closest<HTMLElement>('[data-tile-id]')?.dataset.tileId;
+      if (id) {
+        dispatch({ type: 'select', ids: [id] });
+        dispatch({ type: 'bringToFront', ids: [id] });
+      }
+      return;
+    }
     event.currentTarget.setPointerCapture(event.pointerId);
 
     if (singleSelected) {
-      const handle = handleAt(singleSelected, canvasPoint, HANDLE_TOLERANCE_PX / camera.zoom);
       if (handle) {
         gesture.current = {
           kind: 'resize',
@@ -389,9 +447,17 @@ export function Canvas() {
           }}
         >
           {board.tiles.map((tile) => (
-            <TileView key={tile.id} tile={tile} selected={selectedSet.has(tile.id)} />
+            <TileView
+              key={tile.id}
+              tile={tile}
+              page={pages.get(tile.id)}
+              selected={selectedSet.has(tile.id)}
+              pageHidden={hiddenPages.has(tile.id)}
+              commands={commands}
+            />
           ))}
         </div>
+        <TileLabels camera={camera} tiles={board.tiles} pages={pages} />
         <SelectionOverlay
           camera={camera}
           selected={selectedTiles}

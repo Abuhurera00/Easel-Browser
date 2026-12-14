@@ -1,7 +1,21 @@
-import { contextBridge } from 'electron';
-import type { EaselApi } from '../shared/ipc';
+import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
+import {
+  IpcChannel,
+  type EaselApi,
+  type OpenTileRequest,
+  type TilePageState,
+  type Unsubscribe,
+  type ZoomDirection,
+} from '../shared/ipc';
 
 const versionArg = process.argv.find((arg) => arg.startsWith('--easel-version='));
+
+/** Subscribe to a main-process event without exposing ipcRenderer itself. */
+function subscribe<T>(channel: string, listener: (payload: T) => void): Unsubscribe {
+  const handler = (_event: IpcRendererEvent, payload: T) => listener(payload);
+  ipcRenderer.on(channel, handler);
+  return () => ipcRenderer.removeListener(channel, handler);
+}
 
 const api: EaselApi = {
   platform: process.platform,
@@ -10,6 +24,19 @@ const api: EaselApi = {
     electron: process.versions.electron ?? '',
     chrome: process.versions.chrome ?? '',
     node: process.versions.node,
+  },
+  tiles: {
+    create: (id, url) => ipcRenderer.send(IpcChannel.tileCreate, id, url),
+    destroy: (id) => ipcRenderer.send(IpcChannel.tileDestroy, id),
+    navigate: (id, url) => ipcRenderer.send(IpcChannel.tileNavigate, id, url),
+    goBack: (id) => ipcRenderer.send(IpcChannel.tileBack, id),
+    goForward: (id) => ipcRenderer.send(IpcChannel.tileForward, id),
+    reload: (id) => ipcRenderer.send(IpcChannel.tileReload, id),
+    layout: (layouts) => ipcRenderer.send(IpcChannel.tilesLayout, layouts),
+    onState: (listener) => subscribe<TilePageState>(IpcChannel.tileState, listener),
+    onOpenRequest: (listener) => subscribe<OpenTileRequest>(IpcChannel.tileOpenRequest, listener),
+    onFocused: (listener) => subscribe<string>(IpcChannel.tileFocused, listener),
+    onZoomRequest: (listener) => subscribe<ZoomDirection>(IpcChannel.canvasZoomRequest, listener),
   },
 };
 
