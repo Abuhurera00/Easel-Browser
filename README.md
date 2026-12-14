@@ -9,9 +9,38 @@ actually running.
 
 Not an AI browser. Fast, local-first, private, hackable.
 
-> **Status:** early development. Live web pages on an infinite canvas, link trails, snapshots,
-> hibernation, session restore, find, downloads, permission prompts and a Ctrl+K palette work.
-> The first release (v0.1, Windows installer) is next.
+![Easel: Wikipedia pages as tiles on a canvas, joined by link trails, zooming out and jumping to a tile with Ctrl+K](docs/media/demo.gif)
+
+> **Status:** v0.1, a first public preview. Expect rough edges, and please
+> [report what you find](https://github.com/Abuhurera00/Easel-Browser/issues).
+
+## Install
+
+Download the latest version from the
+[Releases page](https://github.com/Abuhurera00/Easel-Browser/releases/latest):
+
+| System                | File                            |
+| --------------------- | ------------------------------- |
+| Windows 10/11         | `Easel-<version>-win-x64.exe`   |
+| macOS (Apple Silicon) | `Easel-<version>-mac-arm64.dmg` |
+| macOS (Intel)         | `Easel-<version>-mac-x64.dmg`   |
+| Linux                 | `Easel-<version>-*.AppImage`    |
+
+The builds are not code-signed yet, so the first launch shows a warning:
+
+- **Windows:** SmartScreen says "Windows protected your PC". Click **More info**, then **Run anyway**.
+- **macOS:** right-click Easel in Applications, choose **Open**, then **Open** again.
+- **Linux:** `chmod +x Easel-*.AppImage`, then run it.
+
+Windows and Linux update themselves; macOS tells you when a new version is out.
+Your boards stay on your computer (in the app's data folder); nothing is sent anywhere.
+
+## Using Easel
+
+- Double-click the canvas (or press N) to add a tile, then type an address or a search.
+- Links that open a new window become new tiles, joined to their parent by a trail.
+- Drag a tile by its label, resize it from its edges, scroll to pan and Ctrl+scroll to zoom.
+- Pages you are not looking at go to sleep and show a snapshot; they wake when you return.
 
 ## Keyboard shortcuts
 
@@ -37,8 +66,8 @@ Use Cmd instead of Ctrl on macOS. They work while a page has focus too.
 ## Platforms
 
 - Windows 10/11 (first target)
-- macOS (next)
-- Linux (builds in CI)
+- macOS 12+ (Apple Silicon and Intel)
+- Linux x64 (AppImage)
 
 ## Development
 
@@ -46,7 +75,6 @@ Requirements:
 
 - Node.js 22+
 - pnpm 11 (`corepack enable` or `npm i -g pnpm`)
-- Windows: Visual Studio Build Tools with the "Desktop development with C++" workload (needed later for native modules)
 
 ```sh
 pnpm install
@@ -65,6 +93,7 @@ pnpm --filter @easel/desktop dist    # build an installer into apps/desktop/rele
 apps/desktop          Electron app (main process, preload, React renderer)
 packages/canvas-core  Camera math, hit-testing, layout (pure TypeScript)
 docs/adr              Architecture decision records
+docs/releasing.md     How releases are built and published
 ```
 
 ## Contributing

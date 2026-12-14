@@ -1,0 +1,30 @@
+# Changelog
+
+All notable changes to Easel are listed here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
+[Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+## [0.1.0] - 2026-12-14
+
+First public preview. Windows is the main target; macOS and Linux builds are provided too.
+
+### Added
+
+- Infinite canvas: pan, zoom, select, box-select, move and resize tiles.
+- Live web pages inside tiles, following the canvas as it pans and zooms.
+- Links that open a new window become child tiles, joined to their parent by a trail.
+- Snapshots of each page, shown when a page is covered, far away or asleep.
+- Hibernation: pages out of view for a while are unloaded and wake up when you come back.
+- Focus mode (Enter) to fill the window with one tile.
+- The board is saved automatically and restored on restart: tiles, trails, camera,
+  snapshots, scroll positions and window size.
+- Find in page, back/forward/reload, keyboard shortcuts that also work inside pages.
+- Ctrl+K palette to jump to an open tile, reopen something from history or go to an address.
+- Permission prompts for camera, microphone, notifications and location, remembered per site.
+- Downloads panel, developer tools per tile and a right-click menu.
+- Automatic updates on Windows and Linux (AppImage); macOS shows when a new version exists.
+
+[Unreleased]: https://github.com/Abuhurera00/Easel-Browser/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/Abuhurera00/Easel-Browser/releases/tag/v0.1.0

@@ -87,6 +87,14 @@ export interface HistoryEntry {
   lastVisitedAt: number;
 }
 
+export type UpdateStatus =
+  | { state: 'idle' }
+  /** A newer version exists; it cannot install itself on this platform. */
+  | { state: 'available'; version: string }
+  | { state: 'downloading'; version: string; percent: number }
+  /** Downloaded; installs on restart. */
+  | { state: 'ready'; version: string };
+
 export const IpcChannel = {
   tileCreate: 'tile:create',
   tileDestroy: 'tile:destroy',
@@ -116,6 +124,9 @@ export const IpcChannel = {
   downloadShow: 'download:show',
   downloadList: 'download:list',
   historySearch: 'history:search',
+  updateStatus: 'update:status',
+  updateGet: 'update:get',
+  updateAct: 'update:act',
 } as const;
 
 export type Unsubscribe = () => void;
@@ -153,6 +164,13 @@ export interface DownloadsApi {
   onUpdate(listener: (item: DownloadItemInfo) => void): Unsubscribe;
   cancel(id: string): void;
   showInFolder(id: string): void;
+}
+
+export interface UpdatesApi {
+  current(): Promise<UpdateStatus>;
+  onStatus(listener: (status: UpdateStatus) => void): Unsubscribe;
+  /** Restart to install (when ready) or open the download page (when available). */
+  act(): void;
 }
 
 export interface HistoryApi {
@@ -195,4 +213,5 @@ export interface EaselApi {
   permissions: PermissionsApi;
   downloads: DownloadsApi;
   history: HistoryApi;
+  updates: UpdatesApi;
 }

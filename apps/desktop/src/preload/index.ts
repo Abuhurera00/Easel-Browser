@@ -10,6 +10,7 @@ import {
   type ShortcutEvent,
   type PermissionRequest,
   type DownloadItemInfo,
+  type UpdateStatus,
   type Unsubscribe,
   type ZoomDirection,
 } from '../shared/ipc';
@@ -69,6 +70,11 @@ const api: EaselApi = {
   },
   history: {
     search: (query) => ipcRenderer.invoke(IpcChannel.historySearch, query),
+  },
+  updates: {
+    current: () => ipcRenderer.invoke(IpcChannel.updateGet),
+    onStatus: (listener) => subscribe<UpdateStatus>(IpcChannel.updateStatus, listener),
+    act: () => ipcRenderer.send(IpcChannel.updateAct),
   },
   board: {
     load: () => ipcRenderer.invoke(IpcChannel.boardLoad),

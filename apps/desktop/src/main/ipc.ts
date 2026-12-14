@@ -9,6 +9,7 @@ import type { PermissionBroker } from './permissions';
 import type { SnapshotFiles } from './snapshots';
 import type { Store } from './store';
 import type { TileManager } from './tiles';
+import type { Updates } from './updates';
 
 export interface Services {
   tiles: TileManager;
@@ -16,6 +17,7 @@ export interface Services {
   snapshots: SnapshotFiles;
   permissions: PermissionBroker;
   downloads: DownloadManager;
+  updates: Updates;
 }
 
 const isShortString = (value: unknown, max: number): value is string =>
@@ -23,7 +25,7 @@ const isShortString = (value: unknown, max: number): value is string =>
 
 /** Registers IPC handlers. Only the given window's own UI may call them. */
 export function registerIpc(window: BrowserWindow, services: Services): () => void {
-  const { tiles, store, snapshots, permissions, downloads } = services;
+  const { tiles, store, snapshots, permissions, downloads, updates } = services;
   const fromShell = (event: IpcMainEvent) =>
     !window.isDestroyed() &&
     event.sender === window.webContents &&
@@ -87,6 +89,9 @@ export function registerIpc(window: BrowserWindow, services: Services): () => vo
     [IpcChannel.downloadShow]: (event, id) => {
       if (fromShell(event) && isShortString(id, 64)) downloads.showInFolder(id);
     },
+    [IpcChannel.updateAct]: (event) => {
+      if (fromShell(event)) updates.act();
+    },
   };
 
   const saveBoard = (board: unknown): boolean => {
@@ -106,6 +111,9 @@ export function registerIpc(window: BrowserWindow, services: Services): () => vo
     !window.isDestroyed() &&
     event.sender === window.webContents &&
     event.senderFrame?.parent === null;
+  ipcMain.handle(IpcChannel.updateGet, (event) =>
+    invokedByShell(event) ? updates.current() : { state: 'idle' },
+  );
   ipcMain.handle(IpcChannel.downloadList, (event) =>
     invokedByShell(event) ? downloads.list() : [],
   );
@@ -128,6 +136,7 @@ export function registerIpc(window: BrowserWindow, services: Services): () => vo
     }
     ipcMain.removeHandler(IpcChannel.boardLoad);
     ipcMain.removeHandler(IpcChannel.downloadList);
+    ipcMain.removeHandler(IpcChannel.updateGet);
     ipcMain.removeHandler(IpcChannel.historySearch);
   };
 }

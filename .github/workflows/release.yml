@@ -1,0 +1,94 @@
+name: Release
+
+# Push a tag like v0.1.0 to build installers for every platform and attach them to a draft
+# GitHub release. Nothing is public until a maintainer publishes the draft (docs/releasing.md).
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  draft:
+    name: Create draft release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the tag matches the app version
+        run: |
+          version=$(node -p "require('./apps/desktop/package.json').version")
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "Tag $GITHUB_REF_NAME does not match apps/desktop/package.json version $version" >&2
+            exit 1
+          fi
+
+      - name: Create the draft (or reuse it when re-running)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
+              --title "Easel ${GITHUB_REF_NAME#v}" --notes-file docs/release-notes.md
+          fi
+
+  build:
+    name: Build (${{ matrix.os }})
+    needs: draft
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            app: release/win-unpacked/Easel.exe
+          - os: macos-latest
+            app: release/mac-arm64/Easel.app/Contents/MacOS/Easel
+          - os: ubuntu-latest
+            app: release/linux-unpacked/easel
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test
+
+      - name: Package
+        run: pnpm --filter @easel/desktop dist
+
+      - name: End-to-end tests against the packaged app
+        working-directory: apps/desktop
+        env:
+          E2E_EXECUTABLE: ${{ github.workspace }}/apps/desktop/${{ matrix.app }}
+        run: |
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            xvfb-run -a pnpm exec playwright test
+          else
+            pnpm exec playwright test
+          fi
+
+      - name: Upload to the draft release
+        working-directory: apps/desktop/release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          shopt -s nullglob
+          files=(*.exe *.dmg *.zip *.AppImage *.blockmap latest*.yml)
+          printf 'Uploading %s\n' "${files[@]}"
+          gh release upload "$GITHUB_REF_NAME" "${files[@]}" --clobber

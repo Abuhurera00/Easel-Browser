@@ -1,23 +1,58 @@
+# Packaging for Windows, macOS and Linux. See docs/releasing.md.
 appId: io.github.easelbrowser.easel
 productName: Easel
+copyright: Copyright © 2026 Easel contributors
 directories:
   output: release
   buildResources: build
 files:
   - out/**
   - package.json
+  - '!**/*.map'
 asar: true
+# Every artifact gets the same predictable name pattern, e.g. Easel-0.1.0-win-x64.exe
+artifactName: ${productName}-${version}-${os}-${arch}.${ext}
+
+# Updates and release assets go to GitHub Releases. electron-builder creates the release as a
+# draft; a maintainer publishes it after checking the files.
+publish:
+  provider: github
+  owner: Abuhurera00
+  repo: Easel-Browser
+  releaseType: draft
+
 win:
+  icon: build/icon.ico
   target:
-    - nsis
+    - target: nsis
+      arch: [x64]
 nsis:
   oneClick: false
+  perMachine: false
   allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Easel
+  uninstallDisplayName: Easel
+  deleteAppDataOnUninstall: false
+
 mac:
+  icon: build/icon.png
   category: public.app-category.productivity
+  # Ad-hoc signed (not notarized) so it runs on Apple Silicon. Users open it with right-click >
+  # Open the first time (see README).
+  identity: '-'
   target:
-    - dmg
+    - target: dmg
+      arch: [arm64, x64]
+    - target: zip
+      arch: [arm64, x64]
+
 linux:
+  icon: build/icon.png
+  executableName: easel
   category: Network
+  synopsis: A web browser on an infinite canvas
   target:
-    - AppImage
+    - target: AppImage
+      arch: [x64]

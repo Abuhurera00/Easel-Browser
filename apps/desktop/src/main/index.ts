@@ -7,6 +7,7 @@ import { PermissionBroker, type PermissionDecisions } from './permissions';
 import { registerSnapshotScheme, SnapshotFiles } from './snapshots';
 import { Store } from './store';
 import { TileManager, tileSession } from './tiles';
+import { Updates } from './updates';
 
 const isSmokeTest = process.env.EASEL_SMOKE_TEST === '1';
 
@@ -98,7 +99,16 @@ function createMainWindow(store: Store, snapshots: SnapshotFiles): BrowserWindow
     process.env.EASEL_DOWNLOADS_DIR || app.getPath('downloads'),
   );
   downloads.attach(tileSession());
-  const unregisterIpc = registerIpc(window, { tiles, store, snapshots, permissions, downloads });
+  const updates = new Updates(window);
+  const unregisterIpc = registerIpc(window, {
+    tiles,
+    store,
+    snapshots,
+    permissions,
+    downloads,
+    updates,
+  });
+  updates.start();
   // If the shell UI reloads, its tiles are gone; drop the orphaned page views.
   window.webContents.on('did-start-loading', () => tiles.destroyAll());
   window.on('close', () => {
@@ -107,6 +117,7 @@ function createMainWindow(store: Store, snapshots: SnapshotFiles): BrowserWindow
       maximized: window.isMaximized(),
     });
     permissions.denyAll();
+    updates.dispose();
     tiles.dispose();
   });
   window.on('closed', () => unregisterIpc());

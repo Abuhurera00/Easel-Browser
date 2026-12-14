@@ -8,12 +8,16 @@ export const appDir = resolve(__dirname, '..');
 export async function launchApp(
   env: Record<string, string> = {},
 ): Promise<{ app: ElectronApplication; page: Page }> {
+  // E2E_EXECUTABLE runs the suite against a packaged build instead of the dev output.
+  const executablePath = process.env.E2E_EXECUTABLE;
+  const sandboxArgs = process.platform === 'linux' ? ['--no-sandbox'] : [];
   const app = await electron.launch({
-    args: process.platform === 'linux' ? ['.', '--no-sandbox'] : ['.'],
+    ...(executablePath ? { executablePath, args: sandboxArgs } : { args: ['.', ...sandboxArgs] }),
     cwd: appDir,
     env: {
       ...process.env,
       EASEL_USER_DATA_DIR: mkdtempSync(join(tmpdir(), 'easel-e2e-')),
+      EASEL_DISABLE_UPDATES: '1',
       ...env,
     },
   });

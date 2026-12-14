@@ -42,6 +42,7 @@ import { CommandPalette, type PaletteChoice } from './CommandPalette';
 import { Downloads } from './Downloads';
 import { PermissionPrompts } from './PermissionPrompts';
 import { TrailsLayer } from './TrailsLayer';
+import { UpdateBanner } from './UpdateBanner';
 import { useCameraAnimation } from './useCameraAnimation';
 import { TileView, type TileCommands } from './TileView';
 import { TileLabels } from './TileLabels';
@@ -744,6 +745,7 @@ export function Canvas() {
           if (open) setPaletteOpen(false);
         }}
       />
+      <UpdateBanner />
       {paletteOpen && (
         <CommandPalette
           tiles={board.tiles}

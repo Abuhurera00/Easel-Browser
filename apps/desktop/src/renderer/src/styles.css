@@ -696,3 +696,46 @@ body,
   overflow-wrap: anywhere;
   text-align: center;
 }
+
+/* Update banner */
+.update-banner {
+  position: absolute;
+  left: 16px;
+  bottom: 16px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 8px 8px 14px;
+  background: var(--tile-bg);
+  border: 1px solid var(--tile-border);
+  border-radius: 12px;
+  box-shadow: 0 6px 20px rgba(31, 29, 26, 0.12);
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.update-banner button {
+  height: 28px;
+  border: 1px solid var(--tile-border);
+  border-radius: 7px;
+  background: var(--tile-bar);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+
+.update-banner .update-banner__action {
+  padding: 0 12px;
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+}
+
+.update-banner .update-banner__dismiss {
+  width: 28px;
+}
+
+.update-banner button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
