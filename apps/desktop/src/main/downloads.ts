@@ -26,14 +26,59 @@ export function uniquePath(dir: string, name: string, exists: (path: string) => 
   return candidate;
 }
 
+/** A finished download as saved between runs. */
+export interface SavedDownload {
+  info: DownloadItemInfo;
+  path: string;
+}
+
+/** How many finished downloads the list remembers. */
+export const MAX_SAVED_DOWNLOADS = 50;
+
+/** Check saved downloads read back from disk. */
+export function parseSavedDownloads(value: unknown): SavedDownload[] {
+  if (!Array.isArray(value)) return [];
+  const states = new Set(['completed', 'cancelled', 'interrupted']);
+  return value
+    .filter((entry): entry is SavedDownload => {
+      if (typeof entry !== 'object' || entry === null) return false;
+      const { info, path } = entry as { info?: Partial<DownloadItemInfo>; path?: unknown };
+      return (
+        typeof path === 'string' &&
+        typeof info === 'object' &&
+        info !== null &&
+        typeof info.id === 'string' &&
+        typeof info.filename === 'string' &&
+        typeof info.url === 'string' &&
+        typeof info.receivedBytes === 'number' &&
+        typeof info.totalBytes === 'number' &&
+        typeof info.startedAt === 'number' &&
+        typeof info.state === 'string' &&
+        states.has(info.state)
+      );
+    })
+    .slice(-MAX_SAVED_DOWNLOADS);
+}
+
+interface Entry {
+  info: DownloadItemInfo;
+  path: string;
+  /** Present while this run is downloading it; absent for downloads from earlier runs. */
+  item?: DownloadItem;
+}
+
 /** Saves downloads straight into the Downloads folder and reports progress to the shell. */
 export class DownloadManager {
-  private readonly items = new Map<string, { item: DownloadItem; info: DownloadItemInfo }>();
+  private readonly items = new Map<string, Entry>();
 
   constructor(
     private readonly window: BrowserWindow,
     private readonly downloadsDir: string,
-  ) {}
+    saved: readonly SavedDownload[] = [],
+    private readonly persist: (downloads: SavedDownload[]) => void = () => undefined,
+  ) {
+    for (const { info, path } of saved) this.items.set(info.id, { info: { ...info }, path });
+  }
 
   attach(session: Session): void {
     session.on('will-download', (_event, item) => {
@@ -50,7 +95,7 @@ export class DownloadManager {
         state: 'progressing',
         startedAt: Date.now(),
       };
-      this.items.set(id, { item, info });
+      this.items.set(id, { item, info, path });
       const update = (state?: DownloadItemInfo['state']) => {
         info.receivedBytes = item.getReceivedBytes();
         info.totalBytes = item.getTotalBytes();
@@ -60,7 +105,10 @@ export class DownloadManager {
       item.on('updated', (_e, state) =>
         update(state === 'interrupted' ? 'interrupted' : undefined),
       );
-      item.once('done', (_e, state) => update(state));
+      item.once('done', (_e, state) => {
+        update(state);
+        this.save();
+      });
       update();
     });
   }
@@ -71,12 +119,31 @@ export class DownloadManager {
 
   cancel(id: string): void {
     const entry = this.items.get(id);
-    if (entry?.info.state === 'progressing') entry.item.cancel();
+    if (entry?.info.state === 'progressing') entry.item?.cancel();
   }
 
   showInFolder(id: string): void {
     const entry = this.items.get(id);
-    if (entry?.info.state === 'completed') shell.showItemInFolder(entry.item.getSavePath());
+    if (entry?.info.state === 'completed' && existsSync(entry.path)) {
+      shell.showItemInFolder(entry.path);
+    }
+  }
+
+  /** Forget finished downloads (the files stay where they are). */
+  clearFinished(): void {
+    for (const [id, entry] of this.items) {
+      if (entry.info.state !== 'progressing') this.items.delete(id);
+    }
+    this.save();
+  }
+
+  /** Remember finished downloads for next time. Downloads still running count as failed. */
+  save(): void {
+    const finished: SavedDownload[] = [...this.items.values()].map(({ info, path }) => ({
+      info: { ...info, state: info.state === 'progressing' ? 'interrupted' : info.state },
+      path,
+    }));
+    this.persist(finished.slice(-MAX_SAVED_DOWNLOADS));
   }
 
   private send(info: DownloadItemInfo): void {

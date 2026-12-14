@@ -1,6 +1,8 @@
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
-import { safeFilename, uniquePath } from './downloads';
+import { describe, expect, it, vi } from 'vitest';
+
+vi.mock('electron', () => ({ shell: {} }));
+import { MAX_SAVED_DOWNLOADS, parseSavedDownloads, safeFilename, uniquePath } from './downloads';
 
 describe('safeFilename', () => {
   it('keeps ordinary names', () => {
@@ -26,5 +28,36 @@ describe('uniquePath', () => {
     const taken = new Set([join('/d', 'a.txt'), join('/d', 'a (1).txt')]);
     expect(uniquePath('/d', 'a.txt', (p) => taken.has(p))).toBe(join('/d', 'a (2).txt'));
     expect(uniquePath('/d', 'b.txt', (p) => taken.has(p))).toBe(join('/d', 'b.txt'));
+  });
+});
+
+describe('parseSavedDownloads', () => {
+  const saved = (id: string, state = 'completed') => ({
+    path: `/d/${id}.txt`,
+    info: {
+      id,
+      filename: `${id}.txt`,
+      url: 'https://example.com/',
+      receivedBytes: 1,
+      totalBytes: 1,
+      state,
+      startedAt: 1,
+    },
+  });
+
+  it('keeps valid finished downloads', () => {
+    expect(parseSavedDownloads([saved('a'), saved('b', 'cancelled')])).toHaveLength(2);
+  });
+
+  it('drops malformed or still-running entries and garbage', () => {
+    expect(parseSavedDownloads([saved('a', 'progressing'), { info: {} }, 3])).toEqual([]);
+    expect(parseSavedDownloads('nope')).toEqual([]);
+  });
+
+  it('keeps only the most recent ones', () => {
+    const many = Array.from({ length: MAX_SAVED_DOWNLOADS + 5 }, (_, i) => saved(String(i)));
+    const kept = parseSavedDownloads(many);
+    expect(kept).toHaveLength(MAX_SAVED_DOWNLOADS);
+    expect(kept.at(-1)?.info.id).toBe(String(MAX_SAVED_DOWNLOADS + 4));
   });
 });

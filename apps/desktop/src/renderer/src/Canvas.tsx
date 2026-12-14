@@ -40,7 +40,7 @@ import type { FindResult, PermissionRequest } from '../../shared/ipc';
 import { matchShortcut, type ShortcutAction } from '../../shared/shortcuts';
 import { CommandPalette, type PaletteChoice } from './CommandPalette';
 import { Downloads } from './Downloads';
-import { PermissionPrompts } from './PermissionPrompts';
+import { PermissionPrompts, promptRects } from './PermissionPrompts';
 import { TrailsLayer } from './TrailsLayer';
 import { UpdateBanner } from './UpdateBanner';
 import { useCameraAnimation } from './useCameraAnimation';
@@ -134,6 +134,7 @@ export function Canvas() {
   const [findResults, setFindResults] = useState<ReadonlyMap<string, FindResult>>(new Map());
   const [permissionRequests, setPermissionRequests] = useState<PermissionRequest[]>([]);
 
+  const { animate: animateCamera, animating } = useCameraAnimation(setCamera);
   const tilesApi = window.easel.tiles;
   // Live pages are native views drawn above the shell UI; hide them while an overlay is open.
   const { pages, snapshots, layouts, hibernated, restore } = useLiveTiles(
@@ -141,9 +142,14 @@ export function Canvas() {
     camera,
     viewport,
     dispatch,
-    paletteOpen || downloadsOpen,
+    paletteOpen || downloadsOpen || animating,
+    promptRects(camera, board.tiles, permissionRequests),
   );
-  const animateCamera = useCameraAnimation(setCamera);
+
+  // Page views are clipped to the canvas area; tell the main process where it is.
+  useEffect(() => {
+    tilesApi.setArea({ x: 0, y: 0, width: viewport.width, height: viewport.height });
+  }, [tilesApi, viewport.width, viewport.height]);
   /** Camera to return to when leaving focus mode. */
   const cameraBeforeFocus = useRef<Camera | null>(null);
 
@@ -420,10 +426,14 @@ export function Canvas() {
     const offPermission = window.easel.permissions.onRequest((request) =>
       setPermissionRequests((current) => [...current, request]),
     );
+    const offSettled = window.easel.permissions.onSettled((requestId) =>
+      setPermissionRequests((current) => current.filter((r) => r.requestId !== requestId)),
+    );
     return () => {
       offShortcut();
       offFind();
       offPermission();
+      offSettled();
     };
   }, [tilesApi, runShortcut]);
 
@@ -735,17 +745,35 @@ export function Canvas() {
       <PermissionPrompts
         camera={camera}
         tiles={board.tiles}
-        requests={permissionRequests.filter((request) => pages.has(request.tileId))}
+        requests={permissionRequests}
         onReply={replyToPermission}
       />
-      <Downloads
-        open={downloadsOpen}
-        onOpenChange={(open) => {
-          setDownloadsOpen(open);
-          if (open) setPaletteOpen(false);
-        }}
-      />
-      <UpdateBanner />
+      {/* Outside the canvas, so page views (clipped to the canvas) can never cover it. */}
+      <div className="bottom-bar">
+        <div className="bottom-bar__side">
+          <UpdateBanner />
+        </div>
+        <Toolbar
+          zoom={camera.zoom}
+          tileCount={board.tiles.length}
+          onAddTile={() => addTileAtScreen(viewportCenter())}
+          onZoomIn={() => zoomBy(1.25)}
+          onZoomOut={() => zoomBy(0.8)}
+          onResetZoom={resetZoom}
+          onZoomToFit={zoomToFit}
+          canZoomIn={camera.zoom < clampZoom(Infinity)}
+          canZoomOut={camera.zoom > clampZoom(0)}
+        />
+        <div className="bottom-bar__side bottom-bar__side--end">
+          <Downloads
+            open={downloadsOpen}
+            onOpenChange={(open) => {
+              setDownloadsOpen(open);
+              if (open) setPaletteOpen(false);
+            }}
+          />
+        </div>
+      </div>
       {paletteOpen && (
         <CommandPalette
           tiles={board.tiles}
@@ -754,17 +782,6 @@ export function Canvas() {
           onClose={() => setPaletteOpen(false)}
         />
       )}
-      <Toolbar
-        zoom={camera.zoom}
-        tileCount={board.tiles.length}
-        onAddTile={() => addTileAtScreen(viewportCenter())}
-        onZoomIn={() => zoomBy(1.25)}
-        onZoomOut={() => zoomBy(0.8)}
-        onResetZoom={resetZoom}
-        onZoomToFit={zoomToFit}
-        canZoomIn={camera.zoom < clampZoom(Infinity)}
-        canZoomOut={camera.zoom > clampZoom(0)}
-      />
     </div>
   );
 }

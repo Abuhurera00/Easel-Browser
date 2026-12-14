@@ -39,9 +39,12 @@ test('persistence: tiles, trails, camera, snapshots, scroll and window survive a
   });
   await page.mouse.dblclick(320, 340);
   const input = page.locator('.tile__input');
-  await input.fill(`${origin}/long`);
+  await input.fill(`${origin}/one`);
   await input.press('Enter');
   const parentId = await page.locator('.tile').first().getAttribute('data-tile-id');
+  await expect(label(page, parentId)).toHaveText('Easel Test One');
+  await input.fill(`${origin}/long`);
+  await input.press('Enter');
   await expect(label(page, parentId)).toHaveText('Easel Long Page');
 
   await runInPage(app, '/long', 'window.scrollTo(0, 1500)');
@@ -112,6 +115,15 @@ test('persistence: tiles, trails, camera, snapshots, scroll and window survive a
   await expect
     .poll(async () => Number(await runInPage(app, '/long', 'window.scrollY')), { timeout: 10_000 })
     .toBeGreaterThan(1400);
+
+  // Back/forward history survives too.
+  const parentTile = page.locator(`.tile[data-tile-id="${parentId}"]`);
+  await expect(parentTile.getByRole('button', { name: 'Back' })).toBeEnabled();
+  await parentTile.getByRole('button', { name: 'Back' }).click();
+  await expect(label(page, parentId)).toHaveText('Easel Test One');
+  await expect(parentTile.getByRole('button', { name: 'Forward' })).toBeEnabled();
+  await parentTile.getByRole('button', { name: 'Forward' }).click();
+  await expect(label(page, parentId)).toHaveText('Easel Long Page');
 
   // The window comes back where it was.
   const bounds = await app.evaluate(({ BrowserWindow }) =>

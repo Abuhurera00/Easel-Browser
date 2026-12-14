@@ -1,6 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { DEFAULT_BOARD_ID, type StoredBoard, type StoredTile } from '../shared/board';
 import type { HistoryEntry } from '../shared/ipc';
+import { sanitizeHistory, type TileHistory } from '../shared/tab-history';
 
 /** Schema versions, applied in order. Never edit a shipped migration; add a new one. */
 const MIGRATIONS: string[] = [
@@ -48,6 +49,9 @@ const MIGRATIONS: string[] = [
     last_visited_at INTEGER NOT NULL
   );
   CREATE INDEX history_by_recency ON history(last_visited_at DESC);
+  `,
+  `
+  ALTER TABLE page_state ADD COLUMN history TEXT;
   `,
 ];
 
@@ -225,6 +229,30 @@ export class Store {
            scroll_y = excluded.scroll_y, updated_at = excluded.updated_at`,
       )
       .run(tileId, scroll.x, scroll.y, Date.now());
+  }
+
+  /** A tile's back/forward list, if one was saved. */
+  getTileHistory(tileId: string): TileHistory | undefined {
+    const row = this.db.prepare('SELECT history FROM page_state WHERE tile_id = ?').get(tileId) as
+      { history: string | null } | undefined;
+    if (!row?.history) return undefined;
+    try {
+      return sanitizeHistory(JSON.parse(row.history));
+    } catch {
+      return undefined;
+    }
+  }
+
+  setTileHistory(tileId: string, history: TileHistory): void {
+    const clean = sanitizeHistory(history);
+    if (!clean) return;
+    this.db
+      .prepare(
+        `INSERT INTO page_state (tile_id, history, updated_at) VALUES (?, ?, ?)
+         ON CONFLICT(tile_id) DO UPDATE SET history = excluded.history,
+           updated_at = excluded.updated_at`,
+      )
+      .run(tileId, JSON.stringify(clean), Date.now());
   }
 
   /** Record a visit (main-frame navigation). */

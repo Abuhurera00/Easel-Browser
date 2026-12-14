@@ -61,9 +61,14 @@ test('many tiles: snapshots, covering, trails, focus mode, hibernation', async (
   const zoomLabel = page.locator('.toolbar__zoom');
   const zoomBefore = await zoomLabel.textContent();
   await page.keyboard.press('Enter');
+  const canvasBox = (await page.locator('.canvas').boundingBox())!;
+  // The tile fills the canvas in one direction (whichever its shape allows).
   await expect
-    .poll(async () => (await tileById(page, parentId).boundingBox())?.width ?? 0)
-    .toBeGreaterThan(1000);
+    .poll(async () => {
+      const box = await tileById(page, parentId).boundingBox();
+      return box ? Math.max(box.width / canvasBox.width, box.height / canvasBox.height) : 0;
+    })
+    .toBeGreaterThan(0.85);
   await page.keyboard.press('Escape');
   await expect(zoomLabel).toHaveText(zoomBefore ?? '');
 

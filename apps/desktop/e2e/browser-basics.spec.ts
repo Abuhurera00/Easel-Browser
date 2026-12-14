@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
-import { launchApp, mod, runInPage } from './helpers';
+import { launchApp, mod, nativeViews, runInPage } from './helpers';
 import { startTestServer } from './test-server';
 
 let origin: string;
@@ -22,7 +22,7 @@ function pressInPage(app: ElectronApplication, urlPart: string, keyCode: string)
   return app.evaluate(
     ({ BrowserWindow }, { urlPart, keyCode, mac }) => {
       const [window] = BrowserWindow.getAllWindows();
-      const view = window?.contentView.children.find((child) =>
+      const view = (window?.contentView.children[0]?.children ?? []).find((child) =>
         (child as Electron.WebContentsView).webContents.getURL().includes(urlPart),
       ) as Electron.WebContentsView | undefined;
       if (!view) throw new Error(`no page matching ${urlPart}`);
@@ -40,7 +40,7 @@ function pressInPage(app: ElectronApplication, urlPart: string, keyCode: string)
 function devtoolsOpen(app: ElectronApplication, urlPart: string) {
   return app.evaluate(({ BrowserWindow }, urlPart) => {
     const [window] = BrowserWindow.getAllWindows();
-    const view = window?.contentView.children.find((child) =>
+    const view = (window?.contentView.children[0]?.children ?? []).find((child) =>
       (child as Electron.WebContentsView).webContents.getURL().includes(urlPart),
     ) as Electron.WebContentsView | undefined;
     return view?.webContents.isDevToolsOpened() ?? false;
@@ -49,7 +49,20 @@ function devtoolsOpen(app: ElectronApplication, urlPart: string) {
 
 test('browser basics: find, shortcuts, palette, history, permissions, downloads, devtools', async () => {
   const downloadsDir = mkdtempSync(join(tmpdir(), 'easel-downloads-'));
-  const { app, page } = await launchApp({ EASEL_DOWNLOADS_DIR: downloadsDir });
+  const profile = mkdtempSync(join(tmpdir(), 'easel-basics-'));
+  const env = { EASEL_DOWNLOADS_DIR: downloadsDir, EASEL_USER_DATA_DIR: profile };
+  let { app, page } = await launchApp(env);
+
+  // Page views live in a layer clipped to the canvas, so they never cover the bottom bar.
+  const canvasBox = await page.locator('.canvas').boundingBox();
+  await expect
+    .poll(() =>
+      app.evaluate(({ BrowserWindow }) =>
+        BrowserWindow.getAllWindows()[0]?.contentView.children[0]?.getBounds(),
+      ),
+    )
+    .toEqual({ x: 0, y: 0, width: canvasBox!.width, height: canvasBox!.height });
+  await expect(page.locator('.bottom-bar .toolbar')).toBeVisible();
 
   // A tile with a page to search.
   await page.mouse.dblclick(400, 360);
@@ -145,7 +158,8 @@ test('browser basics: find, shortcuts, palette, history, permissions, downloads,
   // Right-click menu on a link: capture the menu instead of showing it, then use an item.
   const menu = await app.evaluate(({ BrowserWindow, Menu }, link) => {
     const [window] = BrowserWindow.getAllWindows();
-    const view = window?.contentView.children[0] as Electron.WebContentsView | undefined;
+    const view = window?.contentView.children[0]?.children[0] as
+      Electron.WebContentsView | undefined;
     const original = Menu.prototype.popup;
     let captured: Electron.Menu | undefined;
     Menu.prototype.popup = function (this: Electron.Menu) {
@@ -182,12 +196,26 @@ test('browser basics: find, shortcuts, palette, history, permissions, downloads,
   await expect(page.locator('.tile--selected')).toHaveCount(0);
   await app.evaluate(({ BrowserWindow }) => {
     const [window] = BrowserWindow.getAllWindows();
-    const view = window?.contentView.children[0] as Electron.WebContentsView | undefined;
+    const view = window?.contentView.children[0]?.children[0] as
+      Electron.WebContentsView | undefined;
     for (const type of ['mouseDown', 'mouseUp'] as const) {
       view?.webContents.sendInputEvent({ type, x: 20, y: 20, button: 'left', clickCount: 1 });
     }
   });
   await expect(page.locator(`.tile--selected[data-tile-id="${findId}"]`)).toHaveCount(1);
 
+  await app.close();
+
+  // The downloads list is still there after a restart.
+  ({ app, page } = await launchApp(env));
+  await page.locator('.downloads__button').click();
+  const restored = page.locator('.download', { hasText: 'easel-test.txt' });
+  await expect(restored).toHaveAttribute('data-state', 'completed');
+  await page.getByRole('button', { name: 'Clear' }).click();
+  await expect(page.locator('.download')).toHaveCount(0);
+  // Closing the (now empty) panel lets the restored page show again.
+  await expect
+    .poll(async () => (await nativeViews(app)).some((view) => view.visible), { timeout: 10_000 })
+    .toBe(true);
   await app.close();
 });

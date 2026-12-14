@@ -1,4 +1,4 @@
-import { canvasToScreen, type Camera, type Tile } from '@easel/canvas-core';
+import { canvasToScreen, type Camera, type Rect, type Tile } from '@easel/canvas-core';
 import type { PermissionKind, PermissionRequest } from '../../shared/ipc';
 
 const WHAT: Record<PermissionKind, string> = {
@@ -8,6 +8,36 @@ const WHAT: Record<PermissionKind, string> = {
   notifications: 'show notifications',
   location: 'know your location',
 };
+
+export const PROMPT_WIDTH = 420;
+export const PROMPT_HEIGHT = 44;
+const PROMPT_GAP = 8;
+
+/** Where each prompt is drawn: just above the tile that asked, stacked upwards. */
+function promptPosition(camera: Camera, tile: Tile, index: number): Rect {
+  const origin = canvasToScreen(camera, tile);
+  return {
+    x: Math.max(PROMPT_GAP, origin.x),
+    y: Math.max(PROMPT_GAP, origin.y - 40 - (PROMPT_HEIGHT + PROMPT_GAP) * (index + 1)),
+    width: PROMPT_WIDTH,
+    height: PROMPT_HEIGHT,
+  };
+}
+
+/**
+ * Screen areas covered by open prompts. Pages under them are shown as snapshots while the
+ * prompt is open, because live pages are drawn above the shell UI and would hide it.
+ */
+export function promptRects(
+  camera: Camera,
+  tiles: readonly Tile[],
+  requests: readonly PermissionRequest[],
+): Rect[] {
+  return requests.flatMap((request, index) => {
+    const tile = tiles.find((candidate) => candidate.id === request.tileId);
+    return tile ? [promptPosition(camera, tile, index)] : [];
+  });
+}
 
 interface PermissionPromptsProps {
   camera: Camera;
@@ -23,7 +53,7 @@ export function PermissionPrompts({ camera, tiles, requests, onReply }: Permissi
       {requests.map((request, index) => {
         const tile = tiles.find((candidate) => candidate.id === request.tileId);
         if (!tile) return null;
-        const origin = canvasToScreen(camera, tile);
+        const rect = promptPosition(camera, tile, index);
         const host = new URL(request.origin).host;
         return (
           <div
@@ -33,7 +63,9 @@ export function PermissionPrompts({ camera, tiles, requests, onReply }: Permissi
             aria-label={`${host} wants to ${WHAT[request.permission]}`}
             data-permission-for={request.tileId}
             style={{
-              transform: `translate(${Math.max(8, origin.x)}px, ${Math.max(8, origin.y - 84 - index * 52)}px)`,
+              transform: `translate(${rect.x}px, ${rect.y}px)`,
+              width: rect.width,
+              height: rect.height,
             }}
           >
             <span className="permission-prompt__text">

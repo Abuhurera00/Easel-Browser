@@ -39,6 +39,7 @@ const api: EaselApi = {
     hibernateAfterMs: Number(argValue('easel-hibernate-ms')) || DEFAULT_CONFIG.hibernateAfterMs,
   },
   tiles: {
+    setArea: (area) => ipcRenderer.send(IpcChannel.tilesArea, area),
     create: (id, url) => ipcRenderer.send(IpcChannel.tileCreate, id, url),
     destroy: (id) => ipcRenderer.send(IpcChannel.tileDestroy, id),
     navigate: (id, url) => ipcRenderer.send(IpcChannel.tileNavigate, id, url),
@@ -60,6 +61,7 @@ const api: EaselApi = {
   },
   permissions: {
     onRequest: (listener) => subscribe<PermissionRequest>(IpcChannel.permissionRequest, listener),
+    onSettled: (listener) => subscribe<string>(IpcChannel.permissionSettled, listener),
     reply: (requestId, allow) => ipcRenderer.send(IpcChannel.permissionReply, requestId, allow),
   },
   downloads: {
@@ -67,6 +69,7 @@ const api: EaselApi = {
     onUpdate: (listener) => subscribe<DownloadItemInfo>(IpcChannel.downloadUpdate, listener),
     cancel: (id) => ipcRenderer.send(IpcChannel.downloadCancel, id),
     showInFolder: (id) => ipcRenderer.send(IpcChannel.downloadShow, id),
+    clearFinished: () => ipcRenderer.send(IpcChannel.downloadClear),
   },
   history: {
     search: (query) => ipcRenderer.invoke(IpcChannel.historySearch, query),

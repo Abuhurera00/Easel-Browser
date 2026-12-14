@@ -25,6 +25,7 @@ First public preview. Windows is the main target; macOS and Linux builds are pro
 - Permission prompts for camera, microphone, notifications and location, remembered per site.
 - Downloads panel, developer tools per tile and a right-click menu.
 - Automatic updates on Windows and Linux (AppImage); macOS shows when a new version exists.
+- Back/forward history and the downloads list are kept when a tile sleeps and across restarts.
 
 [Unreleased]: https://github.com/Abuhurera00/Easel-Browser/compare/v0.1.0...HEAD
 [0.1.0]: https://github.com/Abuhurera00/Easel-Browser/releases/tag/v0.1.0

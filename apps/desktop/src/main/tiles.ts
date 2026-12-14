@@ -2,6 +2,7 @@ import {
   BrowserWindow,
   clipboard,
   Menu,
+  View,
   WebContentsView,
   session as electronSession,
   shell,
@@ -22,6 +23,7 @@ import {
 } from '../shared/ipc';
 import { matchShortcut, type ShortcutAction } from '../shared/shortcuts';
 import { DEFAULT_SEARCH_URL, isAllowedTileUrl } from '../shared/url';
+import { sanitizeHistory, type TileHistory } from '../shared/tab-history';
 
 /** Session shared by all tiles for now. Per-space sessions come later. */
 const TILE_PARTITION = 'persist:easel-tiles';
@@ -38,6 +40,8 @@ export interface TileStorage {
   setScroll(id: string, scroll: { x: number; y: number }): void;
   addVisit(url: string, title: string): void;
   setVisitTitle(url: string, title: string): void;
+  getHistory(id: string): TileHistory | undefined;
+  setHistory(id: string, history: TileHistory): void;
 }
 
 /** Scroll positions of visible pages are recorded this often. */
@@ -56,6 +60,7 @@ interface TileEntry {
   visible: boolean;
   lastSnapshotAt: number;
   capturing: boolean;
+  historyTimer?: NodeJS.Timeout | undefined;
 }
 
 function sameBounds(a: ViewBounds | null, b: ViewBounds): boolean {
@@ -85,10 +90,15 @@ export class TileManager {
   private readonly snapshotTimer: NodeJS.Timeout;
   private readonly scrollTimer: NodeJS.Timeout;
 
+  /** Clipping container for every page view (see setArea). */
+  private readonly layer: View;
+
   constructor(
     private readonly window: BrowserWindow,
     private readonly storage: TileStorage,
   ) {
+    this.layer = new View();
+    this.window.contentView.addChildView(this.layer);
     this.snapshotTimer = setInterval(() => this.refreshSnapshots(), SNAPSHOT_INTERVAL_MS);
     this.scrollTimer = setInterval(() => this.recordScrolls(), SCROLL_INTERVAL_MS);
   }
@@ -101,6 +111,19 @@ export class TileManager {
 
   has(id: string): boolean {
     return this.tiles.has(id);
+  }
+
+  /**
+   * Where the canvas is in the window. Page views live inside a layer of this size, which clips
+   * them, so pages never cover the shell UI around the canvas (bottom bar, side panels).
+   */
+  setArea(area: ViewBounds): void {
+    this.layer.setBounds({
+      x: Math.round(area.x),
+      y: Math.round(area.y),
+      width: Math.max(0, Math.round(area.width)),
+      height: Math.max(0, Math.round(area.height)),
+    });
   }
 
   /** Which tile a page belongs to. */
@@ -154,7 +177,7 @@ export class TileManager {
     });
     view.setVisible(false);
     view.setBackgroundColor('#ffffff');
-    this.window.contentView.addChildView(view);
+    this.layer.addChildView(view);
     this.tiles.set(id, {
       view,
       bounds: null,
@@ -166,15 +189,24 @@ export class TileManager {
     });
     this.order.push(id);
     this.wire(id, view);
-    this.navigate(id, url);
+
+    // A tile that slept or was restored from disk gets its back/forward list back.
+    const saved = this.storage.getHistory(id);
+    if (saved && saved.entries[saved.index]?.url === url) {
+      view.webContents.navigationHistory.restore(saved).catch(() => this.navigate(id, url));
+    } else {
+      this.navigate(id, url);
+    }
   }
 
   destroy(id: string): void {
     const entry = this.tiles.get(id);
     if (!entry) return;
+    clearTimeout(entry.historyTimer);
+    this.saveHistory(id, entry);
     this.tiles.delete(id);
     this.order = this.order.filter((other) => other !== id);
-    this.window.contentView.removeChildView(entry.view);
+    this.layer.removeChildView(entry.view);
     entry.view.webContents.close();
   }
 
@@ -210,6 +242,13 @@ export class TileManager {
       if (!entry) continue;
 
       const visible = layout.visible && layout.bounds.width >= 1 && layout.bounds.height >= 1;
+      // Zoom is applied even while hidden: it takes the page a frame or two to re-render at a
+      // new zoom, so doing it early means the page is already right when it is shown again.
+      const zoomFactor = Math.min(MAX_PAGE_ZOOM, Math.max(MIN_PAGE_ZOOM, layout.zoomFactor));
+      if (Math.abs(zoomFactor - entry.zoomFactor) > 1e-4) {
+        entry.view.webContents.setZoomFactor(zoomFactor);
+        entry.zoomFactor = zoomFactor;
+      }
       if (visible) {
         const bounds = {
           x: Math.round(layout.bounds.x),
@@ -220,11 +259,6 @@ export class TileManager {
         if (!sameBounds(entry.bounds, bounds)) {
           entry.view.setBounds(bounds);
           entry.bounds = bounds;
-        }
-        const zoomFactor = Math.min(MAX_PAGE_ZOOM, Math.max(MIN_PAGE_ZOOM, layout.zoomFactor));
-        if (Math.abs(zoomFactor - entry.zoomFactor) > 1e-4) {
-          entry.view.webContents.setZoomFactor(zoomFactor);
-          entry.zoomFactor = zoomFactor;
         }
         const radius = Math.max(0, Math.round(layout.cornerRadius));
         if (radius !== entry.cornerRadius) {
@@ -251,7 +285,7 @@ export class TileManager {
       for (const id of nextOrder) {
         const entry = this.tiles.get(id);
         // Re-adding an existing child moves it to the top.
-        if (entry) this.window.contentView.addChildView(entry.view);
+        if (entry) this.layer.addChildView(entry.view);
       }
       this.order = nextOrder;
     }
@@ -384,6 +418,25 @@ export class TileManager {
       .catch(() => undefined);
   }
 
+  private scheduleHistorySave(id: string): void {
+    const entry = this.tiles.get(id);
+    if (!entry) return;
+    clearTimeout(entry.historyTimer);
+    entry.historyTimer = setTimeout(() => this.saveHistory(id, entry), 500);
+  }
+
+  private saveHistory(id: string, entry: TileEntry): void {
+    const contents = entry.view.webContents;
+    if (contents.isDestroyed()) return;
+    const history = contents.navigationHistory;
+    // Only addresses and titles: Chromium's page state can contain text typed into forms.
+    const clean = sanitizeHistory({
+      entries: history.getAllEntries().map(({ url, title }) => ({ url, title })),
+      index: history.getActiveIndex(),
+    });
+    if (clean) this.storage.setHistory(id, clean);
+  }
+
   private restoreScroll(id: string): void {
     const contents = this.tiles.get(id)?.view.webContents;
     const scroll = this.storage.getScroll(id);
@@ -429,6 +482,9 @@ export class TileManager {
     contents.on('did-navigate', push);
     contents.on('did-navigate-in-page', push);
     contents.on('page-title-updated', push);
+    for (const event of ['did-navigate', 'did-navigate-in-page', 'page-title-updated'] as const) {
+      contents.on(event as 'did-navigate', () => this.scheduleHistorySave(id));
+    }
     contents.on('did-fail-load', push);
     contents.on('page-favicon-updated', (_event, favicons) => {
       const icon = favicons.find((candidate) => /^https?:/.test(candidate));

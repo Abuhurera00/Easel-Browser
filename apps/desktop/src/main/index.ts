@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import { app, BrowserWindow, Menu, screen, shell, type Rectangle } from 'electron';
 import { DEFAULT_CONFIG } from '../shared/ipc';
 import { registerIpc } from './ipc';
-import { DownloadManager } from './downloads';
+import { DownloadManager, parseSavedDownloads } from './downloads';
 import { PermissionBroker, type PermissionDecisions } from './permissions';
 import { registerSnapshotScheme, SnapshotFiles } from './snapshots';
 import { Store } from './store';
@@ -26,6 +26,7 @@ interface SavedWindow extends Rectangle {
 
 const WINDOW_SETTING = 'window';
 const PERMISSIONS_SETTING = 'permissions';
+const DOWNLOADS_SETTING = 'downloads';
 
 /** Saved window bounds, if they still fit on a connected display. */
 function savedWindow(store: Store): SavedWindow | undefined {
@@ -85,6 +86,8 @@ function createMainWindow(store: Store, snapshots: SnapshotFiles): BrowserWindow
     setScroll: (id, scroll) => store.setScroll(id, scroll),
     addVisit: (url, title) => store.addVisit(url, title),
     setVisitTitle: (url, title) => store.setVisitTitle(url, title),
+    getHistory: (id) => store.getTileHistory(id),
+    setHistory: (id, history) => store.setTileHistory(id, history),
   });
   const permissions = new PermissionBroker(
     window,
@@ -97,6 +100,8 @@ function createMainWindow(store: Store, snapshots: SnapshotFiles): BrowserWindow
   const downloads = new DownloadManager(
     window,
     process.env.EASEL_DOWNLOADS_DIR || app.getPath('downloads'),
+    parseSavedDownloads(store.getSetting(DOWNLOADS_SETTING)),
+    (saved) => store.setSetting(DOWNLOADS_SETTING, saved),
   );
   downloads.attach(tileSession());
   const updates = new Updates(window);
@@ -117,6 +122,7 @@ function createMainWindow(store: Store, snapshots: SnapshotFiles): BrowserWindow
       maximized: window.isMaximized(),
     });
     permissions.denyAll();
+    downloads.save();
     updates.dispose();
     tiles.dispose();
   });

@@ -72,6 +72,23 @@ describe('Store', () => {
     store.close();
   });
 
+  it('stores a tile back/forward list next to its scroll position', () => {
+    const store = new Store(':memory:');
+    expect(store.getTileHistory('t1')).toBeUndefined();
+    store.setScroll('t1', { x: 0, y: 400 });
+    const history = {
+      entries: [
+        { url: 'https://a.example/', title: 'A' },
+        { url: 'https://b.example/', title: 'B' },
+      ],
+      index: 0,
+    };
+    store.setTileHistory('t1', history);
+    expect(store.getTileHistory('t1')).toEqual(history);
+    expect(store.getScroll('t1')).toEqual({ x: 0, y: 400 });
+    store.close();
+  });
+
   it('stores scroll positions and settings', () => {
     const store = new Store(':memory:');
     store.setScroll('a', { x: 1, y: 2 });

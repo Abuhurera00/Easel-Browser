@@ -1,7 +1,7 @@
 import { ipcMain, type BrowserWindow, type IpcMainEvent } from 'electron';
 import { IpcChannel } from '../shared/ipc';
 import { isAllowedTileUrl } from '../shared/url';
-import { isTileId, isTileLayoutList } from '../shared/validate';
+import { isTileId, isTileLayoutList, isViewBounds } from '../shared/validate';
 import { isStoredBoard } from '../shared/board-validate';
 import type { LoadedBoard } from '../shared/board';
 import type { DownloadManager } from './downloads';
@@ -57,6 +57,9 @@ export function registerIpc(window: BrowserWindow, services: Services): () => vo
     [IpcChannel.tilesLayout]: (event, layouts) => {
       if (fromShell(event) && isTileLayoutList(layouts)) tiles.layout(layouts);
     },
+    [IpcChannel.tilesArea]: (event, area) => {
+      if (fromShell(event) && isViewBounds(area)) tiles.setArea(area);
+    },
     [IpcChannel.tileFind]: (event, id, text, options) => {
       const opts = options as { forward?: unknown; findNext?: unknown } | null;
       if (
@@ -88,6 +91,9 @@ export function registerIpc(window: BrowserWindow, services: Services): () => vo
     },
     [IpcChannel.downloadShow]: (event, id) => {
       if (fromShell(event) && isShortString(id, 64)) downloads.showInFolder(id);
+    },
+    [IpcChannel.downloadClear]: (event) => {
+      if (fromShell(event)) downloads.clearFinished();
     },
     [IpcChannel.updateAct]: (event) => {
       if (fromShell(event)) updates.act();

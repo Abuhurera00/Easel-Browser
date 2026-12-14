@@ -106,6 +106,9 @@ export class PermissionBroker {
     const request = this.pending.get(requestId);
     if (!request) return;
     this.pending.delete(requestId);
+    if (!remember && !this.window.isDestroyed()) {
+      this.window.webContents.send(IpcChannel.permissionSettled, requestId);
+    }
     if (remember) {
       this.decisions[request.key] = allow ? 'allow' : 'block';
       this.persist(this.decisions);

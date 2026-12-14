@@ -65,7 +65,24 @@ export function Downloads({ open, onOpenChange }: DownloadsProps) {
     <div className="downloads">
       {open && (
         <div className="downloads__panel" role="dialog" aria-label="Downloads">
-          <div className="downloads__title">Downloads</div>
+          <div className="downloads__header">
+            <span className="downloads__title">Downloads</span>
+            {items.some((item) => item.state !== 'progressing') && (
+              <button
+                type="button"
+                className="downloads__clear"
+                onClick={() => {
+                  api.clearFinished();
+                  const remaining = items.filter((item) => item.state === 'progressing');
+                  setItems(remaining);
+                  // Nothing left to show: close the panel, which also brings pages back.
+                  if (remaining.length === 0) onOpenChange(false);
+                }}
+              >
+                Clear
+              </button>
+            )}
+          </div>
           <ul className="downloads__list">
             {[...items].reverse().map((item) => {
               const percent =

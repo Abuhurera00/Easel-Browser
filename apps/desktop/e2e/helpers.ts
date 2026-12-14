@@ -39,7 +39,7 @@ export function nativeViews(app: ElectronApplication): Promise<NativeView[]> {
   return app.evaluate(({ BrowserWindow }) => {
     const [window] = BrowserWindow.getAllWindows();
     if (!window) return [];
-    return window.contentView.children.map((view) => {
+    return (window.contentView.children[0]?.children ?? []).map((view) => {
       const contents = (view as Electron.WebContentsView).webContents;
       return {
         bounds: view.getBounds(),
@@ -56,7 +56,7 @@ export function runInPage(app: ElectronApplication, urlPart: string, script: str
   return app.evaluate(
     ({ BrowserWindow }, { urlPart, script }) => {
       const [window] = BrowserWindow.getAllWindows();
-      const view = window?.contentView.children.find((child) =>
+      const view = (window?.contentView.children[0]?.children ?? []).find((child) =>
         (child as Electron.WebContentsView).webContents.getURL().includes(urlPart),
       ) as Electron.WebContentsView | undefined;
       if (!view) throw new Error(`no page matching ${urlPart}`);

@@ -46,10 +46,40 @@ jobs:
         if: runner.os == 'Linux'
         run: xvfb-run -a pnpm --filter @easel/desktop smoke
 
-      - name: End-to-end tests
-        if: runner.os != 'Linux'
-        run: pnpm --filter @easel/desktop e2e
+      - name: Package the app
+        run: pnpm --filter @easel/desktop dist
 
-      - name: End-to-end tests (virtual display)
-        if: runner.os == 'Linux'
-        run: xvfb-run -a pnpm --filter @easel/desktop e2e
+      - name: End-to-end tests against the packaged app
+        working-directory: apps/desktop
+        shell: bash
+        run: |
+          case "$RUNNER_OS" in
+            Windows) export E2E_EXECUTABLE="$PWD/release/win-unpacked/Easel.exe" ;;
+            macOS) export E2E_EXECUTABLE="$PWD/release/mac-arm64/Easel.app/Contents/MacOS/Easel" ;;
+            Linux) export E2E_EXECUTABLE="$PWD/release/linux-unpacked/easel" ;;
+          esac
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            xvfb-run -a pnpm exec playwright test
+          else
+            pnpm exec playwright test
+          fi
+
+      - name: Install, launch and uninstall (Windows installer)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem apps/desktop/release/Easel-*-win-x64.exe | Select-Object -First 1
+          $dir = Join-Path $env:RUNNER_TEMP 'EaselInstall'
+          Start-Process -Wait -FilePath $installer.FullName -ArgumentList '/S', "/D=$dir"
+          if (-not (Test-Path "$dir/Easel.exe")) { throw 'Easel.exe was not installed' }
+          $env:EASEL_SMOKE_TEST = '1'
+          $env:EASEL_USER_DATA_DIR = Join-Path $env:RUNNER_TEMP 'EaselProfile'
+          $out = Join-Path $env:RUNNER_TEMP 'smoke.txt'
+          $p = Start-Process -Wait -PassThru -FilePath "$dir/Easel.exe" -RedirectStandardOutput $out
+          Get-Content $out
+          if ($p.ExitCode -ne 0 -or -not (Select-String -Path $out -Pattern 'EASEL_SMOKE_OK' -Quiet)) {
+            throw 'Installed app did not start'
+          }
+          Start-Process -Wait -FilePath "$dir/Uninstall Easel.exe" -ArgumentList '/S'
+          Start-Sleep -Seconds 3
+          if (Test-Path "$dir/Easel.exe") { throw 'Uninstaller left Easel.exe behind' }

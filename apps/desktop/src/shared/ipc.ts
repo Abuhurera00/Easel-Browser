@@ -103,6 +103,7 @@ export const IpcChannel = {
   tileForward: 'tile:forward',
   tileReload: 'tile:reload',
   tilesLayout: 'tiles:layout',
+  tilesArea: 'tiles:area',
   tileState: 'tile:state',
   tileOpenRequest: 'tile:open-request',
   tileFocused: 'tile:focused',
@@ -119,10 +120,12 @@ export const IpcChannel = {
   tileFocusPage: 'tile:focus-page',
   permissionRequest: 'permission:request',
   permissionReply: 'permission:reply',
+  permissionSettled: 'permission:settled',
   downloadUpdate: 'download:update',
   downloadCancel: 'download:cancel',
   downloadShow: 'download:show',
   downloadList: 'download:list',
+  downloadClear: 'download:clear',
   historySearch: 'history:search',
   updateStatus: 'update:status',
   updateGet: 'update:get',
@@ -132,6 +135,8 @@ export const IpcChannel = {
 export type Unsubscribe = () => void;
 
 export interface TilesApi {
+  /** Where the canvas is in the window; page views are clipped to it. */
+  setArea(area: ViewBounds): void;
   create(id: string, url: string): void;
   destroy(id: string): void;
   navigate(id: string, url: string): void;
@@ -156,6 +161,8 @@ export interface TilesApi {
 
 export interface PermissionsApi {
   onRequest(listener: (request: PermissionRequest) => void): Unsubscribe;
+  /** A request ended without an answer (page closed or put to sleep). */
+  onSettled(listener: (requestId: string) => void): Unsubscribe;
   reply(requestId: string, allow: boolean): void;
 }
 
@@ -164,6 +171,8 @@ export interface DownloadsApi {
   onUpdate(listener: (item: DownloadItemInfo) => void): Unsubscribe;
   cancel(id: string): void;
   showInFolder(id: string): void;
+  /** Forget finished downloads; the files stay on disk. */
+  clearFinished(): void;
 }
 
 export interface UpdatesApi {
