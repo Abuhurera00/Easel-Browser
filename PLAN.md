@@ -10,7 +10,7 @@ infinite, zoomable canvas where every page is a tile you can place, resize,
 group and zoom into. Hundreds of "open" pages cost almost nothing because only
 what you are looking at is actually alive.
 
-Not an AI browser. Fast, local-first, private, hackable.
+Not an AI browser. Fast, local-first, private and open source, so anyone can read the code and help improve it.
 
 ## 2. Feature Set
 

@@ -7,7 +7,7 @@ canvas where every page is a tile you can place, resize, group and zoom into.
 Hundreds of pages can stay "open" because only the ones you are looking at are
 actually running.
 
-Not an AI browser. Fast, local-first, private, hackable.
+Not an AI browser. Fast, local-first, private and open source, so anyone can read the code and help improve it.
 
 ![Easel: Wikipedia pages as tiles on a canvas, joined by link trails, zooming out and jumping to a tile with Ctrl+K](docs/media/demo.gif)
 
