@@ -1,0 +1,121 @@
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { expect, test, type Page } from '@playwright/test';
+import { launchApp, nativeViews, runInPage } from './helpers';
+import { startTestServer } from './test-server';
+
+let origin: string;
+let closeServer: () => void;
+
+test.beforeAll(async () => {
+  ({ origin, close: closeServer } = await startTestServer());
+});
+
+test.afterAll(() => closeServer());
+
+const label = (page: Page, id: string | null) =>
+  page.locator(`[data-label-for="${id}"] .tile-label__title`);
+
+async function tileBoxes(page: Page) {
+  const tiles = page.locator('.tile');
+  const result: Record<string, { x: number; y: number; width: number; height: number }> = {};
+  for (let i = 0; i < (await tiles.count()); i += 1) {
+    const id = (await tiles.nth(i).getAttribute('data-tile-id')) ?? '';
+    const box = await tiles.nth(i).boundingBox();
+    if (box) result[id] = box;
+  }
+  return result;
+}
+
+test('persistence: tiles, trails, camera, snapshots, scroll and window survive a restart', async () => {
+  const profile = mkdtempSync(join(tmpdir(), 'easel-persist-'));
+  const env = { EASEL_USER_DATA_DIR: profile };
+
+  // First run: build a small board.
+  let { app, page } = await launchApp(env);
+  await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0]?.setBounds({ x: 60, y: 40, width: 1100, height: 640 }),
+  );
+  await page.mouse.dblclick(320, 340);
+  const input = page.locator('.tile__input');
+  await input.fill(`${origin}/long`);
+  await input.press('Enter');
+  const parentId = await page.locator('.tile').first().getAttribute('data-tile-id');
+  await expect(label(page, parentId)).toHaveText('Easel Long Page');
+
+  await runInPage(app, '/long', 'window.scrollTo(0, 1500)');
+  await runInPage(
+    app,
+    '/long',
+    'document.body.insertAdjacentHTML(\'afterbegin\', \'<a id="n" target="_blank" href="/two">x</a>\'); document.getElementById(\'n\').click()',
+  );
+  await expect(page.locator('.tile')).toHaveCount(2);
+  const childId = await page
+    .locator(`.tile:not([data-tile-id="${parentId}"])`)
+    .getAttribute('data-tile-id');
+  await expect(label(page, childId)).toHaveText('Easel Test Two');
+
+  // Move the parent by its label, then zoom out a little.
+  const handle = await page.locator(`[data-label-for="${parentId}"]`).boundingBox();
+  await page.mouse.move(handle!.x + 10, handle!.y + 10);
+  await page.mouse.down();
+  await page.mouse.move(handle!.x + 60, handle!.y + 40, { steps: 6 });
+  await page.mouse.up();
+  await page.keyboard.press('Control+-');
+
+  // Wait for snapshots of both pages and for the scroll position to be recorded.
+  await expect(page.locator('.tile__snapshot')).toHaveCount(2, { timeout: 10_000 });
+  await page.waitForTimeout(2_500);
+  const zoomBefore = await page.locator('.toolbar__zoom').textContent();
+  const boxesBefore = await tileBoxes(page);
+  await page.waitForTimeout(600); // let the autosave debounce run
+  await app.close();
+
+  // Second run on the same profile.
+  ({ app, page } = await launchApp(env));
+  await expect(page.locator('.tile')).toHaveCount(2);
+  await expect(page.locator('.toolbar__zoom')).toHaveText(zoomBefore ?? '');
+  await expect(label(page, parentId)).toHaveText('Easel Long Page');
+  await expect(label(page, childId)).toHaveText('Easel Test Two');
+  await expect(page.locator(`[data-trail-to="${childId}"] path`)).toHaveCount(1);
+
+  const boxesAfter = await tileBoxes(page);
+  for (const [id, box] of Object.entries(boxesBefore)) {
+    expect(boxesAfter[id]?.x).toBeCloseTo(box.x, 0);
+    expect(boxesAfter[id]?.y).toBeCloseTo(box.y, 0);
+    expect(boxesAfter[id]?.width).toBeCloseTo(box.width, 0);
+  }
+
+  // Snapshots are served from disk and actually decode.
+  const snapshot = page.locator(`.tile[data-tile-id="${parentId}"] .tile__snapshot`);
+  await expect(snapshot).toHaveAttribute('src', /^easel-snapshot:\/\/tile\//);
+  await expect
+    .poll(() =>
+      snapshot.evaluate((img) => (img as unknown as { naturalWidth: number }).naturalWidth),
+    )
+    .toBeGreaterThan(0);
+
+  // Visible pages wake up and the long page returns to where it was scrolled.
+  await expect.poll(async () => (await nativeViews(app)).length, { timeout: 10_000 }).toBe(2);
+  await expect
+    .poll(async () => Number(await runInPage(app, '/long', 'window.scrollY')), { timeout: 10_000 })
+    .toBeGreaterThan(1400);
+
+  // The window comes back where it was.
+  const bounds = await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0]?.getNormalBounds(),
+  );
+  expect(bounds).toMatchObject({ x: 60, y: 40, width: 1100, height: 640 });
+
+  // Deleting a tile removes it for good.
+  await page.locator(`[data-label-for="${childId}"]`).click();
+  await page.keyboard.press('Delete');
+  await expect(page.locator('.tile')).toHaveCount(1);
+  await page.waitForTimeout(600);
+  await app.close();
+
+  ({ app, page } = await launchApp(env));
+  await expect(page.locator('.tile')).toHaveCount(1);
+  await app.close();
+});

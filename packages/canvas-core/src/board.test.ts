@@ -56,6 +56,13 @@ describe('boardReducer', () => {
     expect(boardReducer(state, { type: 'select', ids: ['a', 'zzz'] }).selectedIds).toEqual(['a']);
   });
 
+  it('replaces the whole board and clears the selection', () => {
+    const state = boardReducer(boardWith('a'), { type: 'selectAll' });
+    const next = boardReducer(state, { type: 'replaceBoard', tiles: [tile('z')] });
+    expect(next.tiles.map((t) => t.id)).toEqual(['z']);
+    expect(next.selectedIds).toEqual([]);
+  });
+
   it('clears the selection', () => {
     expect(boardReducer(boardWith('a'), { type: 'clearSelection' }).selectedIds).toEqual([]);
   });

@@ -7,6 +7,11 @@ export const TEST_PAGES: Record<string, string> = {
     <a id="same" href="/three">go to three</a></body>`,
   '/two': '<title>Easel Test Two</title><body style="background:#bfdbfe"><h1>Two</h1></body>',
   '/three': '<title>Easel Test Three</title><body style="background:#bbf7d0"><h1>Three</h1></body>',
+  '/long': `<title>Easel Long Page</title><body style="margin:0">${Array.from(
+    { length: 60 },
+    (_, i) =>
+      `<section style="height:120px;background:hsl(${i * 6} 70% 85%)">Section ${i}</section>`,
+  ).join('')}</body>`,
 };
 
 /** Serves TEST_PAGES on a random local port. Returns host:port and a close function. */

@@ -17,6 +17,17 @@ const TILE_PARTITION = 'persist:easel-tiles';
 export const MIN_PAGE_ZOOM = 0.25;
 export const MAX_PAGE_ZOOM = 5;
 
+/** What the tile manager needs from storage. */
+export interface TileStorage {
+  /** Store a JPEG snapshot; returns the URL the UI should show. */
+  saveSnapshot(id: string, jpeg: Buffer): string | undefined;
+  getScroll(id: string): { x: number; y: number } | undefined;
+  setScroll(id: string, scroll: { x: number; y: number }): void;
+}
+
+/** Scroll positions of visible pages are recorded this often. */
+const SCROLL_INTERVAL_MS = 2_000;
+
 /** Snapshots are refreshed this often while a page is on screen. */
 const SNAPSHOT_INTERVAL_MS = 5_000;
 /** Snapshots wider than this are scaled down. */
@@ -57,13 +68,19 @@ export class TileManager {
   private order: string[] = [];
 
   private readonly snapshotTimer: NodeJS.Timeout;
+  private readonly scrollTimer: NodeJS.Timeout;
 
-  constructor(private readonly window: BrowserWindow) {
+  constructor(
+    private readonly window: BrowserWindow,
+    private readonly storage: TileStorage,
+  ) {
     this.snapshotTimer = setInterval(() => this.refreshSnapshots(), SNAPSHOT_INTERVAL_MS);
+    this.scrollTimer = setInterval(() => this.recordScrolls(), SCROLL_INTERVAL_MS);
   }
 
   dispose(): void {
     clearInterval(this.snapshotTimer);
+    clearInterval(this.scrollTimer);
     this.destroyAll();
   }
 
@@ -167,8 +184,11 @@ export class TileManager {
         }
       }
       if (visible !== entry.visible) {
-        // Grab the last frame before the page disappears so its tile is never blank.
-        if (!visible) this.captureSnapshot(layout.id);
+        // Grab the last frame and scroll position before the page disappears.
+        if (!visible) {
+          this.captureSnapshot(layout.id);
+          this.recordScroll(layout.id);
+        }
         entry.view.setVisible(visible);
         entry.visible = visible;
       }
@@ -212,10 +232,9 @@ export class TileManager {
         const { width } = image.getSize();
         const scaled =
           width > SNAPSHOT_MAX_WIDTH ? image.resize({ width: SNAPSHOT_MAX_WIDTH }) : image;
-        const snapshot: TileSnapshot = {
-          id,
-          dataUrl: `data:image/jpeg;base64,${scaled.toJPEG(75).toString('base64')}`,
-        };
+        const url = this.storage.saveSnapshot(id, scaled.toJPEG(75));
+        if (!url) return;
+        const snapshot: TileSnapshot = { id, url };
         entry.lastSnapshotAt = Date.now();
         this.send(IpcChannel.tileSnapshot, snapshot);
       })
@@ -223,6 +242,39 @@ export class TileManager {
       .finally(() => {
         entry.capturing = false;
       });
+  }
+
+  private recordScrolls(): void {
+    for (const [id, entry] of this.tiles) {
+      if (entry.visible && !entry.view.webContents.isLoading()) this.recordScroll(id);
+    }
+  }
+
+  /** Remember where the page is scrolled, so it comes back there after a restart or wake-up. */
+  private recordScroll(id: string): void {
+    const contents = this.tiles.get(id)?.view.webContents;
+    if (!contents || contents.isDestroyed()) return;
+    contents
+      .executeJavaScript('[window.scrollX, window.scrollY]')
+      .then((value: unknown) => {
+        if (
+          Array.isArray(value) &&
+          value.length === 2 &&
+          value.every((n) => typeof n === 'number' && Number.isFinite(n) && n >= 0)
+        ) {
+          this.storage.setScroll(id, { x: value[0] as number, y: value[1] as number });
+        }
+      })
+      .catch(() => undefined);
+  }
+
+  private restoreScroll(id: string): void {
+    const contents = this.tiles.get(id)?.view.webContents;
+    const scroll = this.storage.getScroll(id);
+    if (!contents || !scroll || (scroll.x === 0 && scroll.y === 0)) return;
+    const x = Math.round(scroll.x);
+    const y = Math.round(scroll.y);
+    contents.executeJavaScript(`window.scrollTo(${x}, ${y})`).catch(() => undefined);
   }
 
   private send(channel: string, payload: unknown): void {
@@ -252,6 +304,7 @@ export class TileManager {
     const push = () => this.pushState(id);
 
     contents.on('did-start-loading', push);
+    contents.once('did-finish-load', () => this.restoreScroll(id));
     contents.on('did-stop-loading', () => {
       push();
       // Give the page a moment to paint, then take a fresh snapshot.

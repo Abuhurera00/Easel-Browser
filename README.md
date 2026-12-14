@@ -9,7 +9,8 @@ actually running.
 
 Not an AI browser. Fast, local-first, private, hackable.
 
-> **Status:** early development (milestone M0: project scaffold). Not usable as a browser yet.
+> **Status:** early development. Live web pages on an infinite canvas, link trails, snapshots,
+> hibernation and session restore work. Browser basics (downloads, find, permissions) are next.
 > See [PLAN.md](PLAN.md) for the roadmap.
 
 ## Platforms

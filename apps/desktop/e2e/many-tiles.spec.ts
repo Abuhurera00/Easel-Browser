@@ -29,7 +29,7 @@ test('many tiles: snapshots, covering, trails, focus mode, hibernation', async (
 
   // A snapshot arrives shortly after the page finishes loading.
   const snapshot = tileById(page, parentId).locator('.tile__snapshot');
-  await expect(snapshot).toHaveAttribute('src', /^data:image\/jpeg;base64,/, { timeout: 10_000 });
+  await expect(snapshot).toHaveAttribute('src', /^easel-snapshot:\/\/tile\//, { timeout: 10_000 });
   expect(await stateOf(page, parentId)).toBe('live');
 
   // A link opens a child tile, joined to its parent by a trail.
@@ -82,7 +82,7 @@ test('many tiles: snapshots, covering, trails, focus mode, hibernation', async (
   expect(await stateOf(page, childId)).toBe('hibernated');
   await expect(tileById(page, childId).locator('.tile__snapshot')).toHaveAttribute(
     'src',
-    /^data:image\/jpeg/,
+    /^easel-snapshot:\/\/tile\//,
   );
 
   await page.screenshot({ path: resolve(appDir, 'test-results/many-tiles.png') });

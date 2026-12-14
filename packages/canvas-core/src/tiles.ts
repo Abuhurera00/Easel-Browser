@@ -8,6 +8,8 @@ export interface Tile extends Rect {
   url?: string;
   /** The tile this one was opened from, if any. */
   parentId?: string;
+  /** Last known favicon of the page. */
+  faviconUrl?: string;
 }
 
 /** Height of the tile's top bar (navigation + address) in canvas units. */

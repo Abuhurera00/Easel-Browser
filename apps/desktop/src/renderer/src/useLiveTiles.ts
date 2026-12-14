@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type Dispatch } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Dispatch } from 'react';
 import {
   canvasRectToScreen,
   coveredIds,
@@ -67,6 +67,11 @@ export interface LiveTiles {
   layouts: TileLayout[];
   /** Tiles whose page is currently unloaded to save memory. */
   hibernated: ReadonlySet<string>;
+  /**
+   * Start these tiles asleep (e.g. restored from disk) with the given snapshots, so they load
+   * only when they come into view instead of all at once.
+   */
+  restore(ids: readonly string[], snapshots: Readonly<Record<string, string>>): void;
 }
 
 /**
@@ -184,14 +189,15 @@ export function useLiveTiles(
     const offState = api.onState((state) => {
       if (!created.current.has(state.id)) return;
       setPages((current) => new Map(current).set(state.id, state));
-      const patch: { title?: string; url?: string } = {};
+      const patch: { title?: string; url?: string; faviconUrl?: string } = {};
       if (state.title) patch.title = state.title;
       if (state.url && state.url !== 'about:blank') patch.url = state.url;
+      if (state.faviconUrl) patch.faviconUrl = state.faviconUrl;
       dispatch({ type: 'updateTile', id: state.id, patch });
     });
-    const offSnapshot = api.onSnapshot(({ id, dataUrl }) => {
+    const offSnapshot = api.onSnapshot(({ id, url }) => {
       if (!latest.current.tiles.some((tile) => tile.id === id)) return;
-      setSnapshots((current) => new Map(current).set(id, dataUrl));
+      setSnapshots((current) => new Map(current).set(id, url));
     });
     return () => {
       offState();
@@ -202,5 +208,13 @@ export function useLiveTiles(
   // A tile that is back on screen is awake even before the next housekeeping tick.
   const visibleIds = new Set(layouts.filter((layout) => layout.visible).map((layout) => layout.id));
   const asleep = new Set([...hibernated].filter((id) => !visibleIds.has(id)));
-  return { pages, snapshots, layouts, hibernated: asleep };
+  const restore = useCallback(
+    (ids: readonly string[], restored: Readonly<Record<string, string>>) => {
+      setHibernated(new Set(ids));
+      setSnapshots(new Map(Object.entries(restored)));
+    },
+    [],
+  );
+
+  return { pages, snapshots, layouts, hibernated: asleep, restore };
 }

@@ -47,6 +47,13 @@ const api: EaselApi = {
     onZoomRequest: (listener) => subscribe<ZoomDirection>(IpcChannel.canvasZoomRequest, listener),
     onSnapshot: (listener) => subscribe<TileSnapshot>(IpcChannel.tileSnapshot, listener),
   },
+  board: {
+    load: () => ipcRenderer.invoke(IpcChannel.boardLoad),
+    save: (board) => ipcRenderer.send(IpcChannel.boardSave, board),
+    saveNow: (board) => {
+      ipcRenderer.sendSync(IpcChannel.boardSaveSync, board);
+    },
+  },
 };
 
 contextBridge.exposeInMainWorld('easel', api);

@@ -1,3 +1,5 @@
+import type { LoadedBoard, StoredBoard } from './board';
+
 /** Screen-space bounds in CSS pixels, relative to the window's content area. */
 export interface ViewBounds {
   x: number;
@@ -38,8 +40,8 @@ export type ZoomDirection = 'in' | 'out';
 /** A recent picture of a tile's page, shown whenever the live page is hidden. */
 export interface TileSnapshot {
   id: string;
-  /** JPEG data URL. */
-  dataUrl: string;
+  /** easel-snapshot:// URL of the image on disk. */
+  url: string;
 }
 
 export const IpcChannel = {
@@ -55,6 +57,9 @@ export const IpcChannel = {
   tileFocused: 'tile:focused',
   canvasZoomRequest: 'canvas:zoom-request',
   tileSnapshot: 'tile:snapshot',
+  boardLoad: 'board:load',
+  boardSave: 'board:save',
+  boardSaveSync: 'board:save-sync',
 } as const;
 
 export type Unsubscribe = () => void;
@@ -73,6 +78,14 @@ export interface TilesApi {
   onFocused(listener: (id: string) => void): Unsubscribe;
   onZoomRequest(listener: (direction: ZoomDirection) => void): Unsubscribe;
   onSnapshot(listener: (snapshot: TileSnapshot) => void): Unsubscribe;
+}
+
+export interface BoardApi {
+  load(): Promise<LoadedBoard>;
+  /** Save in the background. */
+  save(board: StoredBoard): void;
+  /** Save and wait; used when the window is closing. */
+  saveNow(board: StoredBoard): void;
 }
 
 /** Runtime settings passed from the main process at startup. */
@@ -99,4 +112,5 @@ export interface EaselApi {
   };
   config: EaselConfig;
   tiles: TilesApi;
+  board: BoardApi;
 }

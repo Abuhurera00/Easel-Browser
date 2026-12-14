@@ -35,6 +35,7 @@ import {
   type ResizeHandle,
   type Tile,
 } from '@easel/canvas-core';
+import { DEFAULT_BOARD_ID, type StoredBoard } from '../../shared/board';
 import { TrailsLayer } from './TrailsLayer';
 import { useCameraAnimation } from './useCameraAnimation';
 import { TileView, type TileCommands } from './TileView';
@@ -73,6 +74,25 @@ function createTile(center: Point): Tile {
   };
 }
 
+function toStoredBoard(tiles: readonly Tile[], camera: Camera): StoredBoard {
+  return {
+    id: DEFAULT_BOARD_ID,
+    name: 'Home',
+    camera: { x: camera.x, y: camera.y, zoom: camera.zoom },
+    tiles: tiles.map((tile) => ({
+      id: tile.id,
+      title: tile.title,
+      url: tile.url ?? null,
+      parentId: tile.parentId ?? null,
+      faviconUrl: tile.faviconUrl ?? null,
+      x: tile.x,
+      y: tile.y,
+      width: tile.width,
+      height: tile.height,
+    })),
+  };
+}
+
 function initialBoard(): BoardState {
   return { tiles: [], selectedIds: [] };
 }
@@ -102,7 +122,7 @@ export function Canvas() {
   });
 
   const tilesApi = window.easel.tiles;
-  const { pages, snapshots, layouts, hibernated } = useLiveTiles(
+  const { pages, snapshots, layouts, hibernated, restore } = useLiveTiles(
     board.tiles,
     camera,
     viewport,
@@ -187,6 +207,61 @@ export function Canvas() {
     const center = screenToCanvas(latest.current.camera, screen);
     dispatch({ type: 'addTile', tile: createTile(center) });
   }, []);
+
+  // Load the saved board once at startup. Nothing is saved until this has finished, so an
+  // empty first render can never overwrite real data.
+  const [loaded, setLoaded] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    void window.easel.board.load().then((saved) => {
+      if (cancelled) return;
+      const tiles: Tile[] = saved.tiles.map((stored) => {
+        const tile: Tile = {
+          id: stored.id,
+          title: stored.title,
+          x: stored.x,
+          y: stored.y,
+          width: stored.width,
+          height: stored.height,
+        };
+        if (stored.url) tile.url = stored.url;
+        if (stored.parentId) tile.parentId = stored.parentId;
+        if (stored.faviconUrl) tile.faviconUrl = stored.faviconUrl;
+        return tile;
+      });
+      dispatch({ type: 'replaceBoard', tiles });
+      restore(
+        tiles.filter((tile) => tile.url).map((tile) => tile.id),
+        saved.snapshots,
+      );
+      setCamera(saved.camera);
+      hasFitted.current = true;
+      setLoaded(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [restore]);
+
+  // Autosave shortly after the board or camera changes, and right away when the window closes.
+  useEffect(() => {
+    if (!loaded) return;
+    const timer = setTimeout(
+      () => window.easel.board.save(toStoredBoard(board.tiles, camera)),
+      400,
+    );
+    return () => clearTimeout(timer);
+  }, [loaded, board.tiles, camera]);
+
+  useEffect(() => {
+    if (!loaded) return;
+    const flush = () => {
+      const { board: currentBoard, camera: currentCamera } = latest.current;
+      window.easel.board.saveNow(toStoredBoard(currentBoard.tiles, currentCamera));
+    };
+    window.addEventListener('pagehide', flush);
+    return () => window.removeEventListener('pagehide', flush);
+  }, [loaded]);
 
   // Fit the starting tiles once the viewport size is known.
   useEffect(() => {

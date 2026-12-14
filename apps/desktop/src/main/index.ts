@@ -1,22 +1,51 @@
 import { join } from 'node:path';
-import { app, BrowserWindow, Menu, shell } from 'electron';
-import { registerIpc } from './ipc';
-import { TileManager } from './tiles';
+import { app, BrowserWindow, Menu, screen, shell, type Rectangle } from 'electron';
 import { DEFAULT_CONFIG } from '../shared/ipc';
+import { registerIpc } from './ipc';
+import { registerSnapshotScheme, SnapshotFiles } from './snapshots';
+import { Store } from './store';
+import { TileManager } from './tiles';
 
 const isSmokeTest = process.env.EASEL_SMOKE_TEST === '1';
 
-// Tests run with a throwaway profile so they never touch (or lock) the real one.
 // Tests shorten hibernation so they do not have to wait minutes.
 const hibernateAfterMs = Number(process.env.EASEL_HIBERNATE_MS) || DEFAULT_CONFIG.hibernateAfterMs;
 
+// Tests run with a throwaway profile so they never touch (or lock) the real one.
 const userDataOverride = process.env.EASEL_USER_DATA_DIR;
 if (userDataOverride) app.setPath('userData', userDataOverride);
 
-function createMainWindow(): BrowserWindow {
+registerSnapshotScheme();
+
+interface SavedWindow extends Rectangle {
+  maximized: boolean;
+}
+
+const WINDOW_SETTING = 'window';
+
+/** Saved window bounds, if they still fit on a connected display. */
+function savedWindow(store: Store): SavedWindow | undefined {
+  const saved = store.getSetting<SavedWindow>(WINDOW_SETTING);
+  if (!saved || ![saved.x, saved.y, saved.width, saved.height].every(Number.isFinite)) {
+    return undefined;
+  }
+  const visible = screen.getAllDisplays().some(({ workArea }) => {
+    const overlapX =
+      Math.min(workArea.x + workArea.width, saved.x + saved.width) - Math.max(workArea.x, saved.x);
+    const overlapY =
+      Math.min(workArea.y + workArea.height, saved.y + saved.height) -
+      Math.max(workArea.y, saved.y);
+    return overlapX >= 100 && overlapY >= 100;
+  });
+  return visible ? saved : undefined;
+}
+
+function createMainWindow(store: Store, snapshots: SnapshotFiles): BrowserWindow {
+  const saved = savedWindow(store);
   const window = new BrowserWindow({
-    width: 1280,
-    height: 800,
+    ...(saved
+      ? { x: saved.x, y: saved.y, width: saved.width, height: saved.height }
+      : { width: 1280, height: 800 }),
     minWidth: 640,
     minHeight: 400,
     title: 'Easel',
@@ -35,6 +64,7 @@ function createMainWindow(): BrowserWindow {
   });
 
   window.once('ready-to-show', () => {
+    if (saved?.maximized) window.maximize();
     if (!isSmokeTest) window.show();
   });
 
@@ -45,11 +75,21 @@ function createMainWindow(): BrowserWindow {
   });
   window.webContents.on('will-navigate', (event) => event.preventDefault());
 
-  const tiles = new TileManager(window);
-  const unregisterIpc = registerIpc(window, tiles);
+  const tiles = new TileManager(window, {
+    saveSnapshot: (id, jpeg) => snapshots.write(id, jpeg),
+    getScroll: (id) => store.getScroll(id),
+    setScroll: (id, scroll) => store.setScroll(id, scroll),
+  });
+  const unregisterIpc = registerIpc(window, tiles, store, snapshots);
   // If the shell UI reloads, its tiles are gone; drop the orphaned page views.
   window.webContents.on('did-start-loading', () => tiles.destroyAll());
-  window.on('close', () => tiles.dispose());
+  window.on('close', () => {
+    store.setSetting(WINDOW_SETTING, {
+      ...window.getNormalBounds(),
+      maximized: window.isMaximized(),
+    });
+    tiles.dispose();
+  });
   window.on('closed', () => unregisterIpc());
 
   if (isSmokeTest) {
@@ -97,9 +137,14 @@ if (!app.requestSingleInstanceLock()) {
   void app.whenReady().then(() => {
     // No default menu: its shortcuts (reload, page zoom) would act on the shell or a tile directly.
     Menu.setApplicationMenu(null);
-    createMainWindow();
+    const store = new Store(join(app.getPath('userData'), 'easel.db'));
+    const snapshots = new SnapshotFiles(join(app.getPath('userData'), 'snapshots'));
+    snapshots.serve();
+    app.on('will-quit', () => store.close());
+
+    createMainWindow(store, snapshots);
     app.on('activate', () => {
-      if (BrowserWindow.getAllWindows().length === 0) createMainWindow();
+      if (BrowserWindow.getAllWindows().length === 0) createMainWindow(store, snapshots);
     });
   });
 
