@@ -35,6 +35,13 @@ export interface OpenTileRequest {
 
 export type ZoomDirection = 'in' | 'out';
 
+/** A recent picture of a tile's page, shown whenever the live page is hidden. */
+export interface TileSnapshot {
+  id: string;
+  /** JPEG data URL. */
+  dataUrl: string;
+}
+
 export const IpcChannel = {
   tileCreate: 'tile:create',
   tileDestroy: 'tile:destroy',
@@ -47,6 +54,7 @@ export const IpcChannel = {
   tileOpenRequest: 'tile:open-request',
   tileFocused: 'tile:focused',
   canvasZoomRequest: 'canvas:zoom-request',
+  tileSnapshot: 'tile:snapshot',
 } as const;
 
 export type Unsubscribe = () => void;
@@ -64,7 +72,21 @@ export interface TilesApi {
   onOpenRequest(listener: (request: OpenTileRequest) => void): Unsubscribe;
   onFocused(listener: (id: string) => void): Unsubscribe;
   onZoomRequest(listener: (direction: ZoomDirection) => void): Unsubscribe;
+  onSnapshot(listener: (snapshot: TileSnapshot) => void): Unsubscribe;
 }
+
+/** Runtime settings passed from the main process at startup. */
+export interface EaselConfig {
+  /** Unload a page after it has been hidden this long. */
+  hibernateAfterMs: number;
+  /** Keep at most this many hidden pages loaded. */
+  maxWarmTiles: number;
+}
+
+export const DEFAULT_CONFIG: EaselConfig = {
+  hibernateAfterMs: 120_000,
+  maxWarmTiles: 6,
+};
 
 /** Data and functions the preload script exposes to the renderer as `window.easel`. */
 export interface EaselApi {
@@ -75,5 +97,6 @@ export interface EaselApi {
     chrome: string;
     node: string;
   };
+  config: EaselConfig;
   tiles: TilesApi;
 }

@@ -5,11 +5,17 @@ import { _electron as electron, type ElectronApplication, type Page } from '@pla
 
 export const appDir = resolve(__dirname, '..');
 
-export async function launchApp(): Promise<{ app: ElectronApplication; page: Page }> {
+export async function launchApp(
+  env: Record<string, string> = {},
+): Promise<{ app: ElectronApplication; page: Page }> {
   const app = await electron.launch({
     args: process.platform === 'linux' ? ['.', '--no-sandbox'] : ['.'],
     cwd: appDir,
-    env: { ...process.env, EASEL_USER_DATA_DIR: mkdtempSync(join(tmpdir(), 'easel-e2e-')) },
+    env: {
+      ...process.env,
+      EASEL_USER_DATA_DIR: mkdtempSync(join(tmpdir(), 'easel-e2e-')),
+      ...env,
+    },
   });
   const page = await app.firstWindow();
   await page.setViewportSize({ width: 1280, height: 800 });

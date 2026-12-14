@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type Dispatch } from 'react';
 import {
   canvasRectToScreen,
+  coveredIds,
   rectsIntersect,
   TILE_BAR_HEIGHT,
   type BoardAction,
@@ -14,9 +15,10 @@ import type { TileLayout, TilePageState } from '../../shared/ipc';
 export const MIN_LIVE_ZOOM = 0.25;
 const TILE_RADIUS = 10;
 const TILE_BORDER = 1;
+const HIBERNATE_CHECK_MS = 1_000;
 
 /** The live-page area of a tile in canvas units: everything under the bar, inside the border. */
-function pageRect(tile: Tile) {
+export function pageRect(tile: Tile) {
   return {
     x: tile.x + TILE_BORDER,
     y: tile.y + TILE_BAR_HEIGHT,
@@ -25,12 +27,19 @@ function pageRect(tile: Tile) {
   };
 }
 
+/**
+ * Where each page tile would be shown and whether it can be live right now.
+ * A page is live only when it is on screen, zoomed in far enough, and not covered by a tile
+ * drawn above it (native pages always paint over the canvas, so a covered page shows its
+ * snapshot instead).
+ */
 export function computeLayouts(
   tiles: readonly Tile[],
   camera: Camera,
   viewport: Size,
 ): TileLayout[] {
   const screenArea = { x: 0, y: 0, width: viewport.width, height: viewport.height };
+  const covered = coveredIds(tiles, pageRect);
   return tiles
     .filter((tile) => tile.url)
     .map((tile) => {
@@ -40,6 +49,7 @@ export function computeLayouts(
         viewport.width > 0 &&
         bounds.width > 0 &&
         bounds.height > 0 &&
+        !covered.has(tile.id) &&
         rectsIntersect(bounds, screenArea);
       return {
         id: tile.id,
@@ -51,70 +61,127 @@ export function computeLayouts(
     });
 }
 
+export interface LiveTiles {
+  pages: ReadonlyMap<string, TilePageState>;
+  snapshots: ReadonlyMap<string, string>;
+  layouts: TileLayout[];
+  /** Tiles whose page is currently unloaded to save memory. */
+  hibernated: ReadonlySet<string>;
+}
+
 /**
- * Keeps the main process's live page views in sync with the board:
- * creates and destroys views, pushes layout every time the canvas changes,
- * and collects page state (title, URL, favicon, history) coming back.
+ * Keeps the main process's page views in sync with the board:
+ * creates views for pages that are (or just became) visible, unloads pages that stayed hidden
+ * too long or exceed the warm budget, pushes layout every time the canvas changes, and collects
+ * page state and snapshots coming back.
  */
 export function useLiveTiles(
   tiles: readonly Tile[],
   camera: Camera,
   viewport: Size,
   dispatch: Dispatch<BoardAction>,
-): { pages: ReadonlyMap<string, TilePageState>; layouts: TileLayout[] } {
+): LiveTiles {
   const api = window.easel.tiles;
+  const { hibernateAfterMs, maxWarmTiles } = window.easel.config;
+
+  /** Tiles that currently have a page view in the main process. */
   const created = useRef(new Set<string>());
+  /** When each loaded-but-hidden tile was last visible. */
+  const hiddenSince = useRef(new Map<string, number>());
   const lastLayout = useRef('');
   const [pages, setPages] = useState<ReadonlyMap<string, TilePageState>>(new Map());
+  const [snapshots, setSnapshots] = useState<ReadonlyMap<string, string>>(new Map());
+  const [hibernated, setHibernated] = useState<ReadonlySet<string>>(new Set());
+
   const layouts = computeLayouts(tiles, camera, viewport);
-  const latestLayouts = useRef(layouts);
+  const latest = useRef({ tiles, layouts });
   useLayoutEffect(() => {
-    latestLayouts.current = layouts;
+    latest.current = { tiles, layouts };
   });
 
-  // Create views for tiles that got a URL, destroy views for removed tiles.
+  // Create views for pages that should be live; destroy views of removed tiles.
   useEffect(() => {
-    const present = new Set<string>();
+    const visible = new Set(layouts.filter((layout) => layout.visible).map((layout) => layout.id));
+    const present = new Set(tiles.map((tile) => tile.id));
     let createdAny = false;
+
     for (const tile of tiles) {
-      if (!tile.url) continue;
-      present.add(tile.id);
-      if (!created.current.has(tile.id)) {
+      if (!tile.url || created.current.has(tile.id)) continue;
+      // A brand-new page loads right away; an unloaded one wakes up when it is visible again.
+      if (!hibernated.has(tile.id) || visible.has(tile.id)) {
         created.current.add(tile.id);
         api.create(tile.id, tile.url);
         createdAny = true;
       }
     }
-    // Layout for a new tile may have been sent before its view existed; send it again.
-    if (createdAny) {
-      lastLayout.current = JSON.stringify(latestLayouts.current);
-      api.layout(latestLayouts.current);
-    }
+
     for (const id of [...created.current]) {
-      if (!present.has(id)) {
-        created.current.delete(id);
-        api.destroy(id);
-        setPages((current) => {
-          if (!current.has(id)) return current;
-          const next = new Map(current);
-          next.delete(id);
-          return next;
-        });
-      }
+      if (present.has(id)) continue;
+      created.current.delete(id);
+      hiddenSince.current.delete(id);
+      api.destroy(id);
     }
-  }, [api, tiles]);
+
+    // Layout for a new view may have been sent before the view existed; send it again.
+    if (createdAny) {
+      lastLayout.current = JSON.stringify(latest.current.layouts);
+      api.layout(latest.current.layouts);
+    }
+  }, [api, tiles, layouts, hibernated]);
 
   // Push layout before paint so pages track the canvas without lag.
   useLayoutEffect(() => {
+    const now = Date.now();
+    for (const layout of layouts) {
+      if (!created.current.has(layout.id)) continue;
+      if (layout.visible) hiddenSince.current.delete(layout.id);
+      else if (!hiddenSince.current.has(layout.id)) hiddenSince.current.set(layout.id, now);
+    }
     const serialized = JSON.stringify(layouts);
     if (serialized === lastLayout.current) return;
     lastLayout.current = serialized;
     api.layout(layouts);
   });
 
-  // Page state from the main process.
+  // Housekeeping once a second: unload pages that stayed hidden too long, keep only a few
+  // hidden pages warm, and drop data that belongs to deleted or re-awakened tiles.
   useEffect(() => {
-    return api.onState((state) => {
+    const timer = setInterval(() => {
+      const now = Date.now();
+      const present = new Set(latest.current.tiles.map((tile) => tile.id));
+      const prune = <V>(map: ReadonlyMap<string, V>) =>
+        [...map.keys()].some((id) => !present.has(id))
+          ? new Map([...map].filter(([id]) => present.has(id)))
+          : map;
+      setPages(prune);
+      setSnapshots(prune);
+
+      const hidden = [...hiddenSince.current.entries()]
+        .filter(([id]) => created.current.has(id))
+        .sort((a, b) => b[1] - a[1]); // most recently hidden first
+      const unload = hidden.filter(
+        ([, since], index) => index >= maxWarmTiles || now - since >= hibernateAfterMs,
+      );
+      for (const [id] of unload) {
+        created.current.delete(id);
+        hiddenSince.current.delete(id);
+        api.destroy(id);
+      }
+      setHibernated((current) => {
+        const next = new Set(
+          [...current].filter((id) => present.has(id) && !created.current.has(id)),
+        );
+        for (const [id] of unload) next.add(id);
+        const same = next.size === current.size && [...next].every((id) => current.has(id));
+        return same ? current : next;
+      });
+    }, HIBERNATE_CHECK_MS);
+    return () => clearInterval(timer);
+  }, [api, hibernateAfterMs, maxWarmTiles]);
+
+  // Page state and snapshots from the main process.
+  useEffect(() => {
+    const offState = api.onState((state) => {
       if (!created.current.has(state.id)) return;
       setPages((current) => new Map(current).set(state.id, state));
       const patch: { title?: string; url?: string } = {};
@@ -122,7 +189,18 @@ export function useLiveTiles(
       if (state.url && state.url !== 'about:blank') patch.url = state.url;
       dispatch({ type: 'updateTile', id: state.id, patch });
     });
+    const offSnapshot = api.onSnapshot(({ id, dataUrl }) => {
+      if (!latest.current.tiles.some((tile) => tile.id === id)) return;
+      setSnapshots((current) => new Map(current).set(id, dataUrl));
+    });
+    return () => {
+      offState();
+      offSnapshot();
+    };
   }, [api, dispatch]);
 
-  return { pages, layouts };
+  // A tile that is back on screen is awake even before the next housekeeping tick.
+  const visibleIds = new Set(layouts.filter((layout) => layout.visible).map((layout) => layout.id));
+  const asleep = new Set([...hibernated].filter((id) => !visibleIds.has(id)));
+  return { pages, snapshots, layouts, hibernated: asleep };
 }

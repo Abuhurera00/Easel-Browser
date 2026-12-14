@@ -1,33 +1,16 @@
-import { createServer, type Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { appDir, launchApp, nativeViews, runInPage } from './helpers';
+import { startTestServer } from './test-server';
 
-const pages: Record<string, string> = {
-  '/one': `<title>Easel Test One</title><h1>One</h1>
-    <a id="new" href="/two" target="_blank">open two in a new tile</a>
-    <a id="same" href="/three">go to three</a>`,
-  '/two': '<title>Easel Test Two</title><h1>Two</h1>',
-  '/three': '<title>Easel Test Three</title><h1>Three</h1>',
-};
-
-let server: Server;
 let origin: string;
+let closeServer: () => void;
 
 test.beforeAll(async () => {
-  server = createServer((request, response) => {
-    const body = pages[request.url ?? ''];
-    response.writeHead(body ? 200 : 404, { 'content-type': 'text/html; charset=utf-8' });
-    response.end(body ?? 'not found');
-  });
-  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
-  origin = `127.0.0.1:${(server.address() as AddressInfo).port}`;
+  ({ origin, close: closeServer } = await startTestServer());
 });
 
-test.afterAll(() => {
-  server.close();
-});
+test.afterAll(() => closeServer());
 
 test('live tiles: load pages, follow the canvas, open links as tiles', async () => {
   const { app, page } = await launchApp();
@@ -71,7 +54,7 @@ test('live tiles: load pages, follow the canvas, open links as tiles', async () 
   // Zooming far out hides the live page and shows the title instead.
   for (let i = 0; i < 6; i += 1) await page.keyboard.press('Control+-');
   await expect.poll(async () => (await nativeViews(app))[0]?.visible).toBe(false);
-  await expect(page.locator('.tile__hint--large')).toHaveText('Easel Test One');
+  await expect(page.locator('.tile__body')).toHaveAttribute('data-state', 'snapshot');
   await page.keyboard.press('Control+0');
   await expect.poll(async () => (await nativeViews(app))[0]?.visible).toBe(true);
 
@@ -100,6 +83,9 @@ test('live tiles: load pages, follow the canvas, open links as tiles', async () 
   // In-page navigation, then the tile's Back button.
   await runInPage(app, '/one', "document.getElementById('same').click()");
   await expect(label(parentId)).toHaveText('Easel Test Three');
+  // Wait until the navigation has fully finished (no spinner) before going back.
+  await expect(page.locator(`[data-label-for="${parentId}"] .tile-label__spinner`)).toHaveCount(0);
+  await expect(parentTile.getByRole('button', { name: 'Back' })).toBeEnabled();
   await parentTile.getByRole('button', { name: 'Back' }).click();
   await expect(label(parentId)).toHaveText('Easel Test One');
   await expect(parentTile.getByRole('button', { name: 'Forward' })).toBeEnabled();

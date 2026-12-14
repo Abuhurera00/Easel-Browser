@@ -35,6 +35,8 @@ import {
   type ResizeHandle,
   type Tile,
 } from '@easel/canvas-core';
+import { TrailsLayer } from './TrailsLayer';
+import { useCameraAnimation } from './useCameraAnimation';
 import { TileView, type TileCommands } from './TileView';
 import { TileLabels } from './TileLabels';
 import { useLiveTiles } from './useLiveTiles';
@@ -100,7 +102,38 @@ export function Canvas() {
   });
 
   const tilesApi = window.easel.tiles;
-  const { pages, layouts } = useLiveTiles(board.tiles, camera, viewport, dispatch);
+  const { pages, snapshots, layouts, hibernated } = useLiveTiles(
+    board.tiles,
+    camera,
+    viewport,
+    dispatch,
+  );
+  const animateCamera = useCameraAnimation(setCamera);
+  /** Camera to return to when leaving focus mode. */
+  const cameraBeforeFocus = useRef<Camera | null>(null);
+
+  const focusTile = useCallback(
+    (id: string) => {
+      const { board: currentBoard, camera: currentCamera, viewport: size } = latest.current;
+      const tile = currentBoard.tiles.find((candidate) => candidate.id === id);
+      if (!tile || size.width === 0) return;
+      cameraBeforeFocus.current ??= currentCamera;
+      dispatch({ type: 'select', ids: [id] });
+      dispatch({ type: 'bringToFront', ids: [id] });
+      // Fill the window, keeping room for the floating label above the tile.
+      const target = fitRect({ ...tile, y: tile.y - 30, height: tile.height + 30 }, size, 16);
+      animateCamera(currentCamera, target);
+    },
+    [animateCamera],
+  );
+
+  const leaveFocus = useCallback((): boolean => {
+    const previous = cameraBeforeFocus.current;
+    if (!previous) return false;
+    cameraBeforeFocus.current = null;
+    animateCamera(latest.current.camera, previous);
+    return true;
+  }, [animateCamera]);
   const hiddenPages = new Set(layouts.filter((layout) => !layout.visible).map((l) => l.id));
 
   const commands = useMemo<TileCommands>(
@@ -113,8 +146,9 @@ export function Canvas() {
       goBack: (id) => tilesApi.goBack(id),
       goForward: (id) => tilesApi.goForward(id),
       reload: (id) => tilesApi.reload(id),
+      focus: (id) => focusTile(id),
     }),
-    [tilesApi],
+    [tilesApi, focusTile],
   );
 
   const selectedSet = new Set(board.selectedIds);
@@ -228,7 +262,10 @@ export function Canvas() {
         event.preventDefault();
         dispatch({ type: 'selectAll' });
       } else if (event.key === 'Escape') {
-        dispatch({ type: 'clearSelection' });
+        if (!leaveFocus()) dispatch({ type: 'clearSelection' });
+      } else if (event.key === 'Enter' && currentBoard.selectedIds.length === 1) {
+        const [id] = currentBoard.selectedIds;
+        if (id) focusTile(id);
       } else if (!mod && event.key.toLowerCase() === 'n') {
         addTileAtScreen(viewportCenter());
       } else if (event.shiftKey && event.code === 'Digit1') {
@@ -256,7 +293,7 @@ export function Canvas() {
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onBlur);
     };
-  }, [addTileAtScreen, resetZoom, viewportCenter, zoomBy, zoomToFit]);
+  }, [addTileAtScreen, focusTile, leaveFocus, resetZoom, viewportCenter, zoomBy, zoomToFit]);
 
   function hoverCursor(canvasPoint: Point): string {
     if (spaceHeld) return 'grab';
@@ -268,6 +305,8 @@ export function Canvas() {
   }
 
   function handlePointerDown(event: ReactPointerEvent<HTMLDivElement>) {
+    // Moving around by hand leaves focus mode without jumping back later.
+    cameraBeforeFocus.current = null;
     const screen = toLocal(event.clientX, event.clientY);
     const canvasPoint = screenToCanvas(camera, screen);
 
@@ -310,7 +349,11 @@ export function Canvas() {
       }
     }
 
-    const hit = itemAt(board.tiles, canvasPoint);
+    // A tile's floating label is its drag handle (the page itself takes mouse input).
+    const labelId = target?.closest<HTMLElement>('[data-label-for]')?.dataset.labelFor;
+    const hit =
+      (labelId ? board.tiles.find((tile) => tile.id === labelId) : undefined) ??
+      itemAt(board.tiles, canvasPoint);
     if (hit) {
       let selection: string[];
       if (event.shiftKey) {
@@ -415,8 +458,13 @@ export function Canvas() {
   }
 
   function handleDoubleClick(event: ReactMouseEvent<HTMLDivElement>) {
+    const target = event.target instanceof Element ? event.target : null;
+    if (target?.closest('[data-interactive]')) return;
     const screen = toLocal(event.clientX, event.clientY);
-    if (!itemAt(board.tiles, screenToCanvas(camera, screen))) addTileAtScreen(screen);
+    const labelId = target?.closest<HTMLElement>('[data-label-for]')?.dataset.labelFor;
+    const hit = labelId ?? itemAt(board.tiles, screenToCanvas(camera, screen))?.id;
+    if (hit) focusTile(hit);
+    else addTileAtScreen(screen);
   }
 
   const gridStep = GRID_SIZE * camera.zoom;
@@ -446,13 +494,16 @@ export function Canvas() {
             transform: `translate(${-camera.x * camera.zoom}px, ${-camera.y * camera.zoom}px) scale(${camera.zoom})`,
           }}
         >
+          <TrailsLayer tiles={board.tiles} />
           {board.tiles.map((tile) => (
             <TileView
               key={tile.id}
               tile={tile}
               page={pages.get(tile.id)}
               selected={selectedSet.has(tile.id)}
-              pageHidden={hiddenPages.has(tile.id)}
+              pageHidden={hiddenPages.has(tile.id) || hibernated.has(tile.id)}
+              snapshot={snapshots.get(tile.id)}
+              hibernated={hibernated.has(tile.id)}
               commands={commands}
             />
           ))}

@@ -16,14 +16,19 @@ export interface TileCommands {
   goBack(id: string): void;
   goForward(id: string): void;
   reload(id: string): void;
+  focus(id: string): void;
 }
 
 interface TileViewProps {
   tile: Tile;
   page: TilePageState | undefined;
   selected: boolean;
-  /** The live page is hidden (zoomed out too far or offscreen). */
+  /** The live page is hidden (zoomed out too far, covered or offscreen). */
   pageHidden: boolean;
+  /** Last picture of the page, shown while the live page is hidden. */
+  snapshot: string | undefined;
+  /** The page is unloaded to save memory; it reloads when it comes back into view. */
+  hibernated: boolean;
   commands: TileCommands;
 }
 
@@ -46,6 +51,8 @@ export const TileView = memo(function TileView({
   page,
   selected,
   pageHidden,
+  snapshot,
+  hibernated,
   commands,
 }: TileViewProps) {
   const currentUrl = page?.url || tile.url || '';
@@ -137,12 +144,31 @@ export const TileView = memo(function TileView({
             onKeyDown={handleKeyDown}
           />
         </form>
+        <button
+          type="button"
+          className="tile__nav"
+          data-interactive
+          onMouseDown={keepFocus}
+          onClick={() => commands.focus(tile.id)}
+          aria-label="Focus"
+          title="Focus (Enter)"
+        >
+          ⤢
+        </button>
       </div>
-      <div className="tile__body">
+      <div
+        className="tile__body"
+        data-state={
+          !hasPage ? 'empty' : hibernated ? 'hibernated' : pageHidden ? 'snapshot' : 'live'
+        }
+      >
         {!hasPage && <span className="tile__hint">Type an address to open a page</span>}
-        {hasPage && pageHidden && (
+        {hasPage && snapshot && (
+          <img className="tile__snapshot" src={snapshot} alt="" draggable={false} />
+        )}
+        {hasPage && pageHidden && !snapshot && (
           <span className="tile__hint tile__hint--large">
-            {page?.title || displayHost(currentUrl)}
+            {page?.title || tile.title || displayHost(currentUrl)}
           </span>
         )}
       </div>

@@ -33,6 +33,7 @@ export const TileLabels = memo(function TileLabels({ camera, tiles, pages }: Til
             key={tile.id}
             className="tile-label"
             data-label-for={tile.id}
+            title="Drag to move, double-click to focus"
             style={{ transform: `translate(${origin.x}px, ${origin.y - 26}px)`, maxWidth: width }}
           >
             {page?.faviconUrl ? (

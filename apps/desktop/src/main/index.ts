@@ -2,10 +2,14 @@ import { join } from 'node:path';
 import { app, BrowserWindow, Menu, shell } from 'electron';
 import { registerIpc } from './ipc';
 import { TileManager } from './tiles';
+import { DEFAULT_CONFIG } from '../shared/ipc';
 
 const isSmokeTest = process.env.EASEL_SMOKE_TEST === '1';
 
 // Tests run with a throwaway profile so they never touch (or lock) the real one.
+// Tests shorten hibernation so they do not have to wait minutes.
+const hibernateAfterMs = Number(process.env.EASEL_HIBERNATE_MS) || DEFAULT_CONFIG.hibernateAfterMs;
+
 const userDataOverride = process.env.EASEL_USER_DATA_DIR;
 if (userDataOverride) app.setPath('userData', userDataOverride);
 
@@ -23,7 +27,10 @@ function createMainWindow(): BrowserWindow {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
-      additionalArguments: [`--easel-version=${app.getVersion()}`],
+      additionalArguments: [
+        `--easel-version=${app.getVersion()}`,
+        `--easel-hibernate-ms=${hibernateAfterMs}`,
+      ],
     },
   });
 
@@ -42,7 +49,7 @@ function createMainWindow(): BrowserWindow {
   const unregisterIpc = registerIpc(window, tiles);
   // If the shell UI reloads, its tiles are gone; drop the orphaned page views.
   window.webContents.on('did-start-loading', () => tiles.destroyAll());
-  window.on('close', () => tiles.destroyAll());
+  window.on('close', () => tiles.dispose());
   window.on('closed', () => unregisterIpc());
 
   if (isSmokeTest) {

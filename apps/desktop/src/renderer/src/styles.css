@@ -158,6 +158,9 @@ body,
   position: absolute;
   top: 0;
   left: 0;
+  pointer-events: auto;
+  cursor: move;
+  border-radius: 6px;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -181,12 +184,18 @@ body,
 }
 
 .tile-label__title {
+  flex: 0 1 auto;
+  min-width: 3em;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
+/* The host gives up its space first on narrow tiles. */
 .tile-label__host {
-  flex: none;
+  flex: 0 100 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   color: var(--muted);
 }
 
@@ -336,4 +345,48 @@ body,
   height: 20px;
   margin: 0 4px;
   background: var(--tile-border);
+}
+
+.trails {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.trail {
+  fill: none;
+  stroke: var(--trail, #8a8172);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+
+.trail__end {
+  fill: var(--paper);
+  stroke: var(--trail, #8a8172);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+
+.tile__body {
+  position: relative;
+  overflow: hidden;
+}
+
+.tile__snapshot {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top left;
+  pointer-events: none;
+}
+
+.tile__body[data-state='hibernated'] .tile__snapshot {
+  filter: saturate(0.6);
+  opacity: 0.85;
 }

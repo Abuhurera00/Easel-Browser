@@ -1,14 +1,18 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
 import {
+  DEFAULT_CONFIG,
   IpcChannel,
   type EaselApi,
   type OpenTileRequest,
   type TilePageState,
+  type TileSnapshot,
   type Unsubscribe,
   type ZoomDirection,
 } from '../shared/ipc';
 
-const versionArg = process.argv.find((arg) => arg.startsWith('--easel-version='));
+function argValue(name: string): string | undefined {
+  return process.argv.find((arg) => arg.startsWith(`--${name}=`))?.split('=')[1];
+}
 
 /** Subscribe to a main-process event without exposing ipcRenderer itself. */
 function subscribe<T>(channel: string, listener: (payload: T) => void): Unsubscribe {
@@ -20,10 +24,14 @@ function subscribe<T>(channel: string, listener: (payload: T) => void): Unsubscr
 const api: EaselApi = {
   platform: process.platform,
   versions: {
-    app: versionArg?.split('=')[1] ?? '0.0.0',
+    app: argValue('easel-version') ?? '0.0.0',
     electron: process.versions.electron ?? '',
     chrome: process.versions.chrome ?? '',
     node: process.versions.node,
+  },
+  config: {
+    ...DEFAULT_CONFIG,
+    hibernateAfterMs: Number(argValue('easel-hibernate-ms')) || DEFAULT_CONFIG.hibernateAfterMs,
   },
   tiles: {
     create: (id, url) => ipcRenderer.send(IpcChannel.tileCreate, id, url),
@@ -37,6 +45,7 @@ const api: EaselApi = {
     onOpenRequest: (listener) => subscribe<OpenTileRequest>(IpcChannel.tileOpenRequest, listener),
     onFocused: (listener) => subscribe<string>(IpcChannel.tileFocused, listener),
     onZoomRequest: (listener) => subscribe<ZoomDirection>(IpcChannel.canvasZoomRequest, listener),
+    onSnapshot: (listener) => subscribe<TileSnapshot>(IpcChannel.tileSnapshot, listener),
   },
 };
 

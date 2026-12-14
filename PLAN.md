@@ -206,4 +206,5 @@ pnpm workspaces monorepo.
 2. ~~Scaffold M0~~ (done 2026-12-14).
 3. ~~M1 canvas engine~~ (done 2026-12-14): select, move, resize, box select, pan/zoom, keyboard shortcuts, unit + e2e tests.
 4. ~~M2 live tiles~~ (done 2026-12-14): sandboxed `WebContentsView` per tile following pan/zoom, address bar + search, back/forward/reload, floating labels, `target=_blank` links open child tiles.
-5. M3: many tiles. Snapshots when zoomed out or overlapping, hibernation, live-view budget, focus mode, link-trail connectors.
+5. ~~M3 many tiles~~ (done 2026-12-14): snapshots, covered tiles fall back to snapshots, hibernation (hidden > 2 min, max 6 warm), focus mode, link-trail connectors, labels as drag handles.
+6. M4: persistence. Boards, tiles, links and camera saved to SQLite and restored on restart; snapshots cached on disk.

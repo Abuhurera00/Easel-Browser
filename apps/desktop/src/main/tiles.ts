@@ -4,6 +4,7 @@ import {
   type OpenTileRequest,
   type TileLayout,
   type TilePageState,
+  type TileSnapshot,
   type ViewBounds,
   type ZoomDirection,
 } from '../shared/ipc';
@@ -16,12 +17,19 @@ const TILE_PARTITION = 'persist:easel-tiles';
 export const MIN_PAGE_ZOOM = 0.25;
 export const MAX_PAGE_ZOOM = 5;
 
+/** Snapshots are refreshed this often while a page is on screen. */
+const SNAPSHOT_INTERVAL_MS = 5_000;
+/** Snapshots wider than this are scaled down. */
+const SNAPSHOT_MAX_WIDTH = 1280;
+
 interface TileEntry {
   view: WebContentsView;
   bounds: ViewBounds | null;
   zoomFactor: number;
   cornerRadius: number;
   visible: boolean;
+  lastSnapshotAt: number;
+  capturing: boolean;
 }
 
 function sameBounds(a: ViewBounds | null, b: ViewBounds): boolean {
@@ -48,7 +56,16 @@ export class TileManager {
   private readonly tiles = new Map<string, TileEntry>();
   private order: string[] = [];
 
-  constructor(private readonly window: BrowserWindow) {}
+  private readonly snapshotTimer: NodeJS.Timeout;
+
+  constructor(private readonly window: BrowserWindow) {
+    this.snapshotTimer = setInterval(() => this.refreshSnapshots(), SNAPSHOT_INTERVAL_MS);
+  }
+
+  dispose(): void {
+    clearInterval(this.snapshotTimer);
+    this.destroyAll();
+  }
 
   has(id: string): boolean {
     return this.tiles.has(id);
@@ -72,7 +89,15 @@ export class TileManager {
     view.setVisible(false);
     view.setBackgroundColor('#ffffff');
     this.window.contentView.addChildView(view);
-    this.tiles.set(id, { view, bounds: null, zoomFactor: 1, cornerRadius: 0, visible: false });
+    this.tiles.set(id, {
+      view,
+      bounds: null,
+      zoomFactor: 1,
+      cornerRadius: 0,
+      visible: false,
+      lastSnapshotAt: 0,
+      capturing: false,
+    });
     this.order.push(id);
     this.wire(id, view);
     this.navigate(id, url);
@@ -142,6 +167,8 @@ export class TileManager {
         }
       }
       if (visible !== entry.visible) {
+        // Grab the last frame before the page disappears so its tile is never blank.
+        if (!visible) this.captureSnapshot(layout.id);
         entry.view.setVisible(visible);
         entry.visible = visible;
       }
@@ -159,6 +186,43 @@ export class TileManager {
       }
       this.order = nextOrder;
     }
+  }
+
+  private refreshSnapshots(): void {
+    const now = Date.now();
+    for (const [id, entry] of this.tiles) {
+      if (
+        entry.visible &&
+        !entry.view.webContents.isLoading() &&
+        now - entry.lastSnapshotAt >= SNAPSHOT_INTERVAL_MS
+      ) {
+        this.captureSnapshot(id);
+      }
+    }
+  }
+
+  private captureSnapshot(id: string): void {
+    const entry = this.tiles.get(id);
+    if (!entry || entry.capturing || !entry.visible || entry.view.webContents.isDestroyed()) return;
+    entry.capturing = true;
+    entry.view.webContents
+      .capturePage()
+      .then((image) => {
+        if (image.isEmpty() || !this.tiles.has(id)) return;
+        const { width } = image.getSize();
+        const scaled =
+          width > SNAPSHOT_MAX_WIDTH ? image.resize({ width: SNAPSHOT_MAX_WIDTH }) : image;
+        const snapshot: TileSnapshot = {
+          id,
+          dataUrl: `data:image/jpeg;base64,${scaled.toJPEG(75).toString('base64')}`,
+        };
+        entry.lastSnapshotAt = Date.now();
+        this.send(IpcChannel.tileSnapshot, snapshot);
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        entry.capturing = false;
+      });
   }
 
   private send(channel: string, payload: unknown): void {
@@ -188,7 +252,11 @@ export class TileManager {
     const push = () => this.pushState(id);
 
     contents.on('did-start-loading', push);
-    contents.on('did-stop-loading', push);
+    contents.on('did-stop-loading', () => {
+      push();
+      // Give the page a moment to paint, then take a fresh snapshot.
+      setTimeout(() => this.captureSnapshot(id), 600);
+    });
     contents.on('did-navigate', push);
     contents.on('did-navigate-in-page', push);
     contents.on('page-title-updated', push);
