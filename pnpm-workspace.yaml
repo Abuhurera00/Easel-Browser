@@ -1,0 +1,9 @@
+packages:
+  - apps/*
+  - packages/*
+
+# pnpm only runs install scripts for packages listed here.
+# Electron needs none: it downloads its binary on first run.
+allowBuilds:
+  electron: set this to true or false
+  electron-winstaller: false
