@@ -12,3 +12,5 @@ Thumbs.db
 !.vscode/extensions.json
 !.vscode/settings.json
 .claude/settings.local.json
+test-results/
+playwright-report/

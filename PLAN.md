@@ -198,4 +198,5 @@ pnpm workspaces monorepo.
 
 1. ~~Pick name + license~~ (Easel, Apache-2.0).
 2. ~~Scaffold M0~~ (done 2026-12-14).
-3. Build M1 canvas engine in `/packages/canvas-core` with tests.
+3. ~~M1 canvas engine~~ (done 2026-12-14): select, move, resize, box select, pan/zoom, keyboard shortcuts, unit + e2e tests.
+4. M2: one live web page in a tile (`WebContentsView` following the canvas).

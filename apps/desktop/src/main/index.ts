@@ -37,7 +37,7 @@ function createMainWindow(): BrowserWindow {
       // Give React a moment, then confirm the UI rendered and the preload bridge is present.
       await new Promise((resolve) => setTimeout(resolve, 500));
       const ok = await window.webContents.executeJavaScript(
-        "Boolean(window.easel && document.querySelector('.welcome'))",
+        "Boolean(window.easel && document.querySelector('.tile'))",
       );
       if (ok) {
         console.log('EASEL_SMOKE_OK');

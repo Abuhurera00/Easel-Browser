@@ -1,0 +1,418 @@
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useReducer,
+  useRef,
+  useState,
+  type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
+} from 'react';
+import {
+  boardReducer,
+  clampZoom,
+  DEFAULT_CAMERA,
+  DEFAULT_TILE_SIZE,
+  fitRect,
+  handleAt,
+  handleCursor,
+  itemAt,
+  itemsInRect,
+  MIN_TILE_SIZE,
+  panBy,
+  rectFromPoints,
+  rectUnion,
+  resizeRect,
+  screenToCanvas,
+  translateRect,
+  zoomAt,
+  type BoardState,
+  type Camera,
+  type Point,
+  type Rect,
+  type ResizeHandle,
+  type Tile,
+} from '@easel/canvas-core';
+import { TileView } from './TileView';
+import { SelectionOverlay } from './SelectionOverlay';
+import { Toolbar } from './Toolbar';
+import { useViewportSize } from './useViewportSize';
+
+const GRID_SIZE = 32;
+/** Grab distance for resize handles, in screen pixels. */
+const HANDLE_TOLERANCE_PX = 6;
+/** Movement below this (screen pixels) counts as a click, not a drag. */
+const DRAG_THRESHOLD_PX = 3;
+
+type Gesture =
+  | { kind: 'pan'; lastScreen: Point }
+  | {
+      kind: 'move';
+      startCanvas: Point;
+      startScreen: Point;
+      originals: Record<string, Rect>;
+      moved: boolean;
+    }
+  | { kind: 'resize'; id: string; handle: ResizeHandle; startCanvas: Point; original: Rect }
+  | { kind: 'marquee'; startCanvas: Point; additive: boolean; baseSelection: string[] };
+
+let tileCounter = 0;
+
+function createTile(center: Point): Tile {
+  tileCounter += 1;
+  return {
+    id: crypto.randomUUID(),
+    title: `Tile ${tileCounter}`,
+    x: center.x - DEFAULT_TILE_SIZE.width / 2,
+    y: center.y - DEFAULT_TILE_SIZE.height / 2,
+    width: DEFAULT_TILE_SIZE.width,
+    height: DEFAULT_TILE_SIZE.height,
+  };
+}
+
+function initialBoard(): BoardState {
+  const tiles = [
+    createTile({ x: 0, y: 0 }),
+    createTile({ x: 560, y: 80 }),
+    createTile({ x: 240, y: 440 }),
+  ];
+  return { tiles, selectedIds: [] };
+}
+
+function isEditableTarget(target: EventTarget | null): boolean {
+  return (
+    target instanceof HTMLElement &&
+    (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))
+  );
+}
+
+export function Canvas() {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const viewport = useViewportSize(containerRef);
+  const [board, dispatch] = useReducer(boardReducer, undefined, initialBoard);
+  const [camera, setCamera] = useState<Camera>(DEFAULT_CAMERA);
+  const [marquee, setMarquee] = useState<Rect | null>(null);
+  const [cursor, setCursor] = useState('default');
+  const [spaceHeld, setSpaceHeld] = useState(false);
+  const gesture = useRef<Gesture | null>(null);
+  const hasFitted = useRef(false);
+
+  // Latest values for event handlers that are registered once.
+  const latest = useRef({ board, camera, viewport });
+  useLayoutEffect(() => {
+    latest.current = { board, camera, viewport };
+  });
+
+  const selectedSet = new Set(board.selectedIds);
+  const selectedTiles = board.tiles.filter((tile) => selectedSet.has(tile.id));
+  const singleSelected = selectedTiles.length === 1 ? selectedTiles[0] : undefined;
+
+  const toLocal = useCallback((clientX: number, clientY: number): Point => {
+    const bounds = containerRef.current?.getBoundingClientRect();
+    return { x: clientX - (bounds?.left ?? 0), y: clientY - (bounds?.top ?? 0) };
+  }, []);
+
+  const viewportCenter = useCallback(
+    (): Point => ({ x: latest.current.viewport.width / 2, y: latest.current.viewport.height / 2 }),
+    [],
+  );
+
+  const zoomToFit = useCallback(() => {
+    const { board: currentBoard, viewport: size } = latest.current;
+    const bounds = rectUnion(currentBoard.tiles);
+    if (!bounds || size.width === 0) return;
+    setCamera(fitRect(bounds, size, 64));
+  }, []);
+
+  const zoomBy = useCallback(
+    (factor: number) => {
+      setCamera((current) => zoomAt(current, viewportCenter(), current.zoom * factor));
+    },
+    [viewportCenter],
+  );
+
+  const resetZoom = useCallback(() => {
+    setCamera((current) => zoomAt(current, viewportCenter(), 1));
+  }, [viewportCenter]);
+
+  const addTileAtScreen = useCallback((screen: Point) => {
+    const center = screenToCanvas(latest.current.camera, screen);
+    dispatch({ type: 'addTile', tile: createTile(center) });
+  }, []);
+
+  // Fit the starting tiles once the viewport size is known.
+  useEffect(() => {
+    if (hasFitted.current || viewport.width === 0) return;
+    hasFitted.current = true;
+    zoomToFit();
+  }, [viewport.width, zoomToFit]);
+
+  // Wheel: pan with plain scroll / trackpad, zoom with Ctrl (also trackpad pinch).
+  // Registered natively because React's onWheel is passive and cannot preventDefault.
+  useEffect(() => {
+    const element = containerRef.current;
+    if (!element) return;
+    const onWheel = (event: WheelEvent) => {
+      event.preventDefault();
+      const anchor = toLocal(event.clientX, event.clientY);
+      const lineScale = event.deltaMode === 1 ? 16 : 1;
+      if (event.ctrlKey || event.metaKey) {
+        const factor = Math.exp(-event.deltaY * lineScale * 0.0015);
+        setCamera((current) => zoomAt(current, anchor, current.zoom * factor));
+      } else {
+        const dx = (event.shiftKey ? event.deltaY : event.deltaX) * lineScale;
+        const dy = (event.shiftKey ? 0 : event.deltaY) * lineScale;
+        setCamera((current) => panBy(current, { x: -dx, y: -dy }));
+      }
+    };
+    element.addEventListener('wheel', onWheel, { passive: false });
+    return () => element.removeEventListener('wheel', onWheel);
+  }, [toLocal]);
+
+  // Keyboard shortcuts.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (isEditableTarget(event.target)) return;
+      const mod = event.ctrlKey || event.metaKey;
+      const { board: currentBoard } = latest.current;
+
+      if (event.code === 'Space') {
+        event.preventDefault();
+        setSpaceHeld(true);
+      } else if (event.key === 'Delete' || event.key === 'Backspace') {
+        dispatch({ type: 'removeTiles', ids: currentBoard.selectedIds });
+      } else if (mod && event.key.toLowerCase() === 'a') {
+        event.preventDefault();
+        dispatch({ type: 'selectAll' });
+      } else if (event.key === 'Escape') {
+        dispatch({ type: 'clearSelection' });
+      } else if (!mod && event.key.toLowerCase() === 'n') {
+        addTileAtScreen(viewportCenter());
+      } else if (event.shiftKey && event.code === 'Digit1') {
+        zoomToFit();
+      } else if (mod && event.key === '0') {
+        event.preventDefault();
+        resetZoom();
+      } else if (mod && (event.key === '=' || event.key === '+')) {
+        event.preventDefault();
+        zoomBy(1.25);
+      } else if (mod && event.key === '-') {
+        event.preventDefault();
+        zoomBy(0.8);
+      }
+    };
+    const onKeyUp = (event: KeyboardEvent) => {
+      if (event.code === 'Space') setSpaceHeld(false);
+    };
+    const onBlur = () => setSpaceHeld(false);
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onBlur);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onBlur);
+    };
+  }, [addTileAtScreen, resetZoom, viewportCenter, zoomBy, zoomToFit]);
+
+  function hoverCursor(canvasPoint: Point): string {
+    if (spaceHeld) return 'grab';
+    if (singleSelected) {
+      const handle = handleAt(singleSelected, canvasPoint, HANDLE_TOLERANCE_PX / camera.zoom);
+      if (handle) return handleCursor(handle);
+    }
+    return itemAt(board.tiles, canvasPoint) ? 'move' : 'default';
+  }
+
+  function handlePointerDown(event: ReactPointerEvent<HTMLDivElement>) {
+    const screen = toLocal(event.clientX, event.clientY);
+    const canvasPoint = screenToCanvas(camera, screen);
+
+    if (event.button === 1 || (event.button === 0 && spaceHeld)) {
+      event.preventDefault();
+      event.currentTarget.setPointerCapture(event.pointerId);
+      gesture.current = { kind: 'pan', lastScreen: screen };
+      setCursor('grabbing');
+      return;
+    }
+    if (event.button !== 0) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+
+    if (singleSelected) {
+      const handle = handleAt(singleSelected, canvasPoint, HANDLE_TOLERANCE_PX / camera.zoom);
+      if (handle) {
+        gesture.current = {
+          kind: 'resize',
+          id: singleSelected.id,
+          handle,
+          startCanvas: canvasPoint,
+          original: singleSelected,
+        };
+        return;
+      }
+    }
+
+    const hit = itemAt(board.tiles, canvasPoint);
+    if (hit) {
+      let selection: string[];
+      if (event.shiftKey) {
+        selection = selectedSet.has(hit.id)
+          ? board.selectedIds.filter((id) => id !== hit.id)
+          : [...board.selectedIds, hit.id];
+      } else {
+        selection = selectedSet.has(hit.id) ? board.selectedIds : [hit.id];
+      }
+      dispatch({ type: 'select', ids: selection });
+      dispatch({ type: 'bringToFront', ids: selection });
+
+      const originals: Record<string, Rect> = {};
+      for (const tile of board.tiles) {
+        if (selection.includes(tile.id)) originals[tile.id] = tile;
+      }
+      gesture.current = {
+        kind: 'move',
+        startCanvas: canvasPoint,
+        startScreen: screen,
+        originals,
+        moved: false,
+      };
+      return;
+    }
+
+    if (!event.shiftKey) dispatch({ type: 'clearSelection' });
+    gesture.current = {
+      kind: 'marquee',
+      startCanvas: canvasPoint,
+      additive: event.shiftKey,
+      baseSelection: event.shiftKey ? board.selectedIds : [],
+    };
+  }
+
+  function handlePointerMove(event: ReactPointerEvent<HTMLDivElement>) {
+    const screen = toLocal(event.clientX, event.clientY);
+    const canvasPoint = screenToCanvas(camera, screen);
+    const current = gesture.current;
+
+    if (!current) {
+      setCursor(hoverCursor(canvasPoint));
+      return;
+    }
+
+    switch (current.kind) {
+      case 'pan': {
+        const delta = { x: screen.x - current.lastScreen.x, y: screen.y - current.lastScreen.y };
+        current.lastScreen = screen;
+        setCamera((cam) => panBy(cam, delta));
+        break;
+      }
+      case 'move': {
+        if (!current.moved) {
+          const distance = Math.hypot(
+            screen.x - current.startScreen.x,
+            screen.y - current.startScreen.y,
+          );
+          if (distance < DRAG_THRESHOLD_PX) return;
+          current.moved = true;
+        }
+        const delta = {
+          x: canvasPoint.x - current.startCanvas.x,
+          y: canvasPoint.y - current.startCanvas.y,
+        };
+        const rects: Record<string, Rect> = {};
+        for (const [id, rect] of Object.entries(current.originals)) {
+          rects[id] = translateRect(rect, delta);
+        }
+        dispatch({ type: 'setRects', rects });
+        break;
+      }
+      case 'resize': {
+        const delta = {
+          x: canvasPoint.x - current.startCanvas.x,
+          y: canvasPoint.y - current.startCanvas.y,
+        };
+        dispatch({
+          type: 'setRects',
+          rects: {
+            [current.id]: resizeRect(current.original, current.handle, delta, MIN_TILE_SIZE),
+          },
+        });
+        break;
+      }
+      case 'marquee': {
+        const area = rectFromPoints(current.startCanvas, canvasPoint);
+        setMarquee(area);
+        const hits = itemsInRect(board.tiles, area).map((tile) => tile.id);
+        const ids = current.additive ? [...new Set([...current.baseSelection, ...hits])] : hits;
+        dispatch({ type: 'select', ids });
+        break;
+      }
+    }
+  }
+
+  function handlePointerUp(event: ReactPointerEvent<HTMLDivElement>) {
+    gesture.current = null;
+    setMarquee(null);
+    const screen = toLocal(event.clientX, event.clientY);
+    setCursor(hoverCursor(screenToCanvas(camera, screen)));
+  }
+
+  function handleDoubleClick(event: ReactMouseEvent<HTMLDivElement>) {
+    const screen = toLocal(event.clientX, event.clientY);
+    if (!itemAt(board.tiles, screenToCanvas(camera, screen))) addTileAtScreen(screen);
+  }
+
+  const gridStep = GRID_SIZE * camera.zoom;
+  const showGrid = gridStep >= 8;
+
+  return (
+    <div className="app">
+      <div
+        ref={containerRef}
+        className="canvas"
+        style={{
+          cursor: spaceHeld && cursor !== 'grabbing' ? 'grab' : cursor,
+          backgroundImage: showGrid ? undefined : 'none',
+          backgroundSize: `${gridStep}px ${gridStep}px`,
+          backgroundPosition: `${-camera.x * camera.zoom}px ${-camera.y * camera.zoom}px`,
+        }}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerUp}
+        onDoubleClick={handleDoubleClick}
+        onContextMenu={(event) => event.preventDefault()}
+      >
+        <div
+          className="world"
+          style={{
+            transform: `translate(${-camera.x * camera.zoom}px, ${-camera.y * camera.zoom}px) scale(${camera.zoom})`,
+          }}
+        >
+          {board.tiles.map((tile) => (
+            <TileView key={tile.id} tile={tile} selected={selectedSet.has(tile.id)} />
+          ))}
+        </div>
+        <SelectionOverlay
+          camera={camera}
+          selected={selectedTiles}
+          showHandles={selectedTiles.length === 1}
+          marquee={marquee}
+        />
+        {board.tiles.length === 0 && (
+          <div className="empty-hint">Double-click anywhere or press N to add a tile.</div>
+        )}
+      </div>
+      <Toolbar
+        zoom={camera.zoom}
+        tileCount={board.tiles.length}
+        onAddTile={() => addTileAtScreen(viewportCenter())}
+        onZoomIn={() => zoomBy(1.25)}
+        onZoomOut={() => zoomBy(0.8)}
+        onResetZoom={resetZoom}
+        onZoomToFit={zoomToFit}
+        canZoomIn={camera.zoom < clampZoom(Infinity)}
+        canZoomOut={camera.zoom > clampZoom(0)}
+      />
+    </div>
+  );
+}

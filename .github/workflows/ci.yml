@@ -45,3 +45,11 @@ jobs:
       - name: Smoke test (launch app, virtual display)
         if: runner.os == 'Linux'
         run: xvfb-run -a pnpm --filter @easel/desktop smoke
+
+      - name: End-to-end tests
+        if: runner.os != 'Linux'
+        run: pnpm --filter @easel/desktop e2e
+
+      - name: End-to-end tests (virtual display)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a pnpm --filter @easel/desktop e2e
