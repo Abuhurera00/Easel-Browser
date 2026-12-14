@@ -1,6 +1,6 @@
 import { resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { appDir, launchApp, nativeViews, runInPage } from './helpers';
+import { appDir, launchApp, mod, nativeViews, runInPage } from './helpers';
 import { startTestServer } from './test-server';
 
 let origin: string;
@@ -54,10 +54,10 @@ test('live tiles: load pages, follow the canvas, open links as tiles', async () 
     .toBeCloseTo(Math.max(zoom, 0.25), 1);
 
   // Zooming far out hides the live page and shows the title instead.
-  for (let i = 0; i < 6; i += 1) await page.keyboard.press('Control+-');
+  for (let i = 0; i < 6; i += 1) await page.keyboard.press(`${mod}+-`);
   await expect.poll(async () => (await nativeViews(app))[0]?.visible).toBe(false);
   await expect(page.locator('.tile__body')).toHaveAttribute('data-state', 'snapshot');
-  await page.keyboard.press('Control+0');
+  await page.keyboard.press(`${mod}+0`);
   await expect.poll(async () => (await nativeViews(app))[0]?.visible).toBe(true);
 
   // A target=_blank link opens a new tile beside its parent.

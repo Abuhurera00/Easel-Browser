@@ -2,7 +2,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
-import { launchApp, nativeViews, runInPage } from './helpers';
+import { launchApp, mod, nativeViews, runInPage } from './helpers';
 import { startTestServer } from './test-server';
 
 let origin: string;
@@ -62,7 +62,7 @@ test('persistence: tiles, trails, camera, snapshots, scroll and window survive a
   await page.mouse.down();
   await page.mouse.move(handle!.x + 60, handle!.y + 40, { steps: 6 });
   await page.mouse.up();
-  await page.keyboard.press('Control+-');
+  await page.keyboard.press(`${mod}+-`);
 
   // Wait for snapshots of both pages and for the scroll position to be recorded.
   await expect(page.locator('.tile__snapshot')).toHaveCount(2, { timeout: 10_000 });

@@ -61,3 +61,6 @@ export function runInPage(app: ElectronApplication, urlPart: string, script: str
     { urlPart, script },
   );
 }
+
+/** The app's shortcut modifier: Cmd on macOS, Ctrl elsewhere. */
+export const mod = process.platform === 'darwin' ? 'Meta' : 'Control';

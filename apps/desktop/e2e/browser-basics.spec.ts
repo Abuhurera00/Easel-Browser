@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
-import { launchApp, runInPage } from './helpers';
+import { launchApp, mod, runInPage } from './helpers';
 import { startTestServer } from './test-server';
 
 let origin: string;
@@ -13,8 +13,6 @@ test.beforeAll(async () => {
 });
 
 test.afterAll(() => closeServer());
-
-const mod = process.platform === 'darwin' ? 'Meta' : 'Control';
 
 const label = (page: Page, id: string | null) =>
   page.locator(`[data-label-for="${id}"] .tile-label__title`);
