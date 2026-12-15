@@ -26,6 +26,8 @@ async function tileBoxes(page: Page, ids: readonly (string | null)[]) {
 }
 
 test('persistence: tiles, trails, camera, snapshots, scroll and window survive a restart', async () => {
+  // Starts the app more than once; slow CI machines (macOS) need the extra time.
+  test.setTimeout(120_000);
   const profile = mkdtempSync(join(tmpdir(), 'easel-persist-'));
   const env = { EASEL_USER_DATA_DIR: profile };
 

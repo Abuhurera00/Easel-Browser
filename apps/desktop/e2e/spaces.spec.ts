@@ -26,6 +26,8 @@ async function openTile(page: Page, path: string, title: string) {
 }
 
 test('spaces keep their own tiles, switch with Ctrl+number and survive a restart', async () => {
+  // Starts the app more than once; slow CI machines (macOS) need the extra time.
+  test.setTimeout(120_000);
   const profile = mkdtempSync(join(tmpdir(), 'easel-spaces-'));
   const env = { EASEL_USER_DATA_DIR: profile };
   let { app, page } = await launchApp(env);
@@ -98,6 +100,8 @@ test('spaces keep their own tiles, switch with Ctrl+number and survive a restart
 });
 
 test('theme switch cycles System, Light, Dark and is remembered', async () => {
+  // Starts the app more than once; slow CI machines (macOS) need the extra time.
+  test.setTimeout(120_000);
   const profile = mkdtempSync(join(tmpdir(), 'easel-theme-'));
   const env = { EASEL_USER_DATA_DIR: profile };
   let { app, page } = await launchApp(env);
