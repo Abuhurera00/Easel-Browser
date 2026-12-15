@@ -6,20 +6,7 @@ All notable changes to Easel are listed here. The format follows
 
 ## [Unreleased]
 
-### Added
-
-- Spaces: separate boards you can add, rename, recolour, delete and switch with Ctrl+1 … 9.
-- A tile rail on the left that lists every tile and jumps to it.
-- Dark mode, with a System / Light / Dark switch that web pages follow too.
-- Trails end in an arrow and draw in when a tile is opened.
-
-### Changed
-
-- A refreshed look: softer tiles and shadows, a clearer selected tile, and quiet hover and press
-  feedback. Animations are off when the system asks for reduced motion.
-- Starting the app no longer drops a tile made before the board finished loading.
-
-## [0.1.0] - 2026-12-14
+## [0.1.0] - 2026-12-15
 
 First public preview. Windows is the main target; macOS and Linux builds are provided too.
 
@@ -39,6 +26,11 @@ First public preview. Windows is the main target; macOS and Linux builds are pro
 - Downloads panel, developer tools per tile and a right-click menu.
 - Automatic updates on Windows and Linux (AppImage); macOS shows when a new version exists.
 - Back/forward history and the downloads list are kept when a tile sleeps and across restarts.
+- Spaces: separate boards you can add, rename, recolour, delete and switch with Ctrl+1 … 9.
+- A tile rail on the left that lists every tile and jumps to it.
+- Dark mode, with a System / Light / Dark switch that web pages follow too.
+- Trails end in an arrow and draw in when a tile is opened.
+- Quiet hover and press feedback; animations are off when the system asks for reduced motion.
 
 [Unreleased]: https://github.com/Abuhurera00/Easel-Browser/compare/v0.1.0...HEAD
 [0.1.0]: https://github.com/Abuhurera00/Easel-Browser/releases/tag/v0.1.0
