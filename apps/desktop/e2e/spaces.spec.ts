@@ -77,10 +77,10 @@ test('spaces keep their own tiles, switch with Ctrl+number and survive a restart
 
   // The active space cannot be deleted; another one can, with its tiles.
   const ids = await page
-    .locator('.space')
+    .locator('.space-item')
     .evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-space-id')));
   const [homeId, workId] = ids;
-  // Calls the shell's API directly (the menu and confirm dialog are native).
+  // Calls the shell's API directly: it refuses the active space, whatever the UI does.
   const remove = (id: string | null | undefined) =>
     page.evaluate(
       (spaceId) =>

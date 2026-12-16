@@ -36,7 +36,7 @@ import {
   type ResizeHandle,
   type Tile,
 } from '@easel/canvas-core';
-import type { SpaceInfo, StoredBoard } from '../../shared/board';
+import type { SpaceIcon, SpaceInfo, StoredBoard } from '../../shared/board';
 import type { FindResult, PermissionRequest } from '../../shared/ipc';
 import { matchShortcut, type ShortcutAction } from '../../shared/shortcuts';
 import { CommandPalette, type PaletteChoice } from './CommandPalette';
@@ -65,6 +65,8 @@ import { SelectionOverlay } from './SelectionOverlay';
 import { Toolbar } from './Toolbar';
 import { useStableOrder } from './useStableOrder';
 import { useViewportSize } from './useViewportSize';
+import { ConfirmDialog, type ConfirmRequest } from './ConfirmDialog';
+import { SpaceMenu, type SpaceMenuAnchor } from './SpaceMenu';
 
 const GRID_SIZE = 32;
 /** Grab distance for resize handles, in screen pixels. */
@@ -214,6 +216,9 @@ export function Canvas() {
 
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [downloadsOpen, setDownloadsOpen] = useState(false);
+  /** The open space menu, and the open confirmation (both HTML, so pages step back for them). */
+  const [spaceMenu, setSpaceMenu] = useState<SpaceMenuAnchor | null>(null);
+  const [confirmRequest, setConfirmRequest] = useState<ConfirmRequest | null>(null);
   const [findTileId, setFindTileId] = useState<string | null>(null);
   const [findResults, setFindResults] = useState<ReadonlyMap<string, FindResult>>(new Map());
   const [permissionRequests, setPermissionRequests] = useState<PermissionRequest[]>([]);
@@ -271,7 +276,7 @@ export function Canvas() {
     camera,
     viewport,
     dispatch,
-    paletteOpen || downloadsOpen || animating,
+    paletteOpen || downloadsOpen || animating || spaceMenu !== null || confirmRequest !== null,
     [
       ...promptRects(camera, board.tiles, permissionRequests),
       ...(windowButtons ? [windowButtons] : []),
@@ -565,49 +570,70 @@ export function Canvas() {
   }, [switchSpace]);
 
   const openSpaceMenu = useCallback(
+    (id: string, anchor: DOMRect) => {
+      setPaletteOpen(false);
+      setDownloadsOpen(false);
+      setSpaceMenu({ id, left: anchor.left, bottom: anchor.bottom });
+    },
+    [setPaletteOpen, setDownloadsOpen, setSpaceMenu],
+  );
+  const closeSpaceMenu = useCallback(() => setSpaceMenu(null), [setSpaceMenu]);
+
+  const setSpaceIcon = useCallback((id: string, icon: SpaceIcon) => {
+    window.easel.spaces.setIcon(id, icon);
+    setSpaces((current) => current.map((space) => (space.id === id ? { ...space, icon } : space)));
+  }, []);
+
+  /** Ask first (in the app's own dialog), then delete a space and its tiles. */
+  const askDeleteSpace = useCallback(
     (id: string) => {
-      void window.easel.spaces.menu(id).then((choice) => {
-        if (!choice) return;
-        if (choice === 'rename') {
-          setRenamingSpace(id);
-        } else if (choice === 'delete') {
-          const list = latest.current.spaces;
-          const fallback = list.find((space) => space.id !== id);
-          if (!fallback) return;
-          if (id === loadedSpace.current) switchSpace(fallback.id);
-          void window.easel.spaces.remove(id).then((removed) => {
-            if (removed) setSpaces((current) => current.filter((space) => space.id !== id));
-          });
-        } else if ('icon' in choice) {
-          window.easel.spaces.setIcon(id, choice.icon);
-          setSpaces((current) =>
-            current.map((space) => (space.id === id ? { ...space, icon: choice.icon } : space)),
-          );
-        } else {
-          window.easel.spaces.recolor(id, choice.color);
-          setSpaces((current) =>
-            current.map((space) => (space.id === id ? { ...space, color: choice.color } : space)),
-          );
-        }
+      setSpaceMenu(null);
+      const space = latest.current.spaces.find((candidate) => candidate.id === id);
+      if (!space || latest.current.spaces.length <= 1) return;
+      const counted =
+        id === loadedSpace.current
+          ? Promise.resolve(latest.current.board.tiles.length)
+          : window.easel.spaces.tileCount(id);
+      void counted.then((count) => {
+        setConfirmRequest({
+          title: `Delete “${space.name}”?`,
+          body:
+            count > 0
+              ? `Its ${count} ${count === 1 ? 'tile' : 'tiles'} will be closed. This cannot be undone.`
+              : 'This space is empty. This cannot be undone.',
+          confirmLabel: 'Delete space',
+          danger: true,
+          onConfirm: () => {
+            const fallback = latest.current.spaces.find((candidate) => candidate.id !== id);
+            if (!fallback) return;
+            if (id === loadedSpace.current) switchSpace(fallback.id);
+            void window.easel.spaces.remove(id).then((removed) => {
+              if (removed) setSpaces((current) => current.filter((item) => item.id !== id));
+            });
+          },
+        });
       });
     },
-    [switchSpace],
+    [setConfirmRequest, setSpaceMenu, switchSpace],
   );
 
-  const renameSpace = useCallback((id: string, name: string | null) => {
-    if (name === '') {
-      // Double-click: start editing.
-      setRenamingSpace(id);
-      return;
-    }
-    setRenamingSpace(null);
-    const clean = name?.replace(/\s+/g, ' ').trim();
-    if (!clean) return;
-    window.easel.spaces.rename(id, clean);
-    setSpaces((current) =>
-      current.map((space) => (space.id === id ? { ...space, name: clean } : space)),
-    );
-  }, []);
+  const renameSpace = useCallback(
+    (id: string, name: string | null) => {
+      if (name === '') {
+        // Double-click: start editing.
+        setRenamingSpace(id);
+        return;
+      }
+      setRenamingSpace(null);
+      const clean = name?.replace(/\s+/g, ' ').trim();
+      if (!clean) return;
+      window.easel.spaces.rename(id, clean);
+      setSpaces((current) =>
+        current.map((space) => (space.id === id ? { ...space, name: clean } : space)),
+      );
+    },
+    [setRenamingSpace],
+  );
 
   // Autosave shortly after the board or camera changes, and right away when the window closes.
   useEffect(() => {
@@ -1164,6 +1190,8 @@ export function Canvas() {
   const gridStep = GRID_SIZE * camera.zoom;
   const showGrid = gridStep >= 8;
 
+  const menuSpace = spaceMenu ? spaces.find((space) => space.id === spaceMenu.id) : undefined;
+
   return (
     <div className="app">
       {/*
@@ -1321,6 +1349,7 @@ export function Canvas() {
             onSwitch={switchSpace}
             onCreate={createSpace}
             onMenu={openSpaceMenu}
+            onDelete={askDeleteSpace}
             onRename={renameSpace}
           />
         </div>
@@ -1333,6 +1362,7 @@ export function Canvas() {
             expandedId={expandedId}
             onFocus={focusTile}
             onAdd={() => addTileAtScreen(viewportCenter())}
+            onClose={(id) => dispatch({ type: 'removeTiles', ids: [id] })}
           />
         </div>
         <div ref={boardIsland} className="chrome__bottom-start">
@@ -1380,6 +1410,23 @@ export function Canvas() {
           onChoose={choosePaletteItem}
           onClose={() => setPaletteOpen(false)}
         />
+      )}
+      {menuSpace && spaceMenu && (
+        <SpaceMenu
+          space={menuSpace}
+          anchor={spaceMenu}
+          canDelete={spaces.length > 1}
+          onIcon={(icon) => setSpaceIcon(menuSpace.id, icon)}
+          onRename={() => {
+            setSpaceMenu(null);
+            setRenamingSpace(menuSpace.id);
+          }}
+          onDelete={() => askDeleteSpace(menuSpace.id)}
+          onClose={closeSpaceMenu}
+        />
+      )}
+      {confirmRequest && (
+        <ConfirmDialog request={confirmRequest} onClose={() => setConfirmRequest(null)} />
       )}
     </div>
   );

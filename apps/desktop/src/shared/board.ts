@@ -62,6 +62,18 @@ export const SPACE_ICONS = [
   '🎬',
   '🛒',
   '💡',
+  '🎮',
+  '📷',
+  '🎵',
+  '🏋️',
+  '🍳',
+  '💰',
+  '📈',
+  '🧠',
+  '🌍',
+  '❤️',
+  '⭐',
+  '🚀',
 ] as const;
 export type SpaceIcon = (typeof SPACE_ICONS)[number];
 

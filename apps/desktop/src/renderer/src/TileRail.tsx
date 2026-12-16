@@ -14,6 +14,7 @@ interface TileRailProps {
   expandedId: string | null;
   onFocus(id: string): void;
   onAdd(): void;
+  onClose(id: string): void;
 }
 
 function hostOf(url: string | undefined): string {
@@ -33,7 +34,8 @@ function initial(title: string, host: string): string {
 
 /**
  * The tab column, floating at the left: one site icon per tile, to jump to it from anywhere on
- * the canvas, and "+" for a new tile. Tiles from the same site are told apart by their tooltip
+ * the canvas, and "+" for a new tile. Hovering one shows its close button (middle-click closes
+ * it too). Tiles from the same site are told apart by their tooltip
  * and by the selection ring, which follows the tile in focus.
  */
 export const TileRail = memo(function TileRail(props: TileRailProps) {
@@ -56,21 +58,38 @@ export const TileRail = memo(function TileRail(props: TileRailProps) {
             </span>
           );
           return (
-            <button
-              key={tile.id}
-              type="button"
-              className={classes.join(' ')}
-              data-rail-for={tile.id}
-              aria-label={host ? `${title}, ${host}` : title}
-              aria-current={
-                props.expandedId === tile.id || selected.has(tile.id) ? 'true' : undefined
-              }
-              title={host ? `${title}\n${host}` : title}
-              onClick={() => props.onFocus(tile.id)}
-            >
-              <Favicon src={icon} className="rail__icon" fallback={letter} />
-              {page?.loading && <span className="rail__loading" aria-hidden />}
-            </button>
+            <div key={tile.id} className="rail__entry">
+              <button
+                type="button"
+                className={classes.join(' ')}
+                data-rail-for={tile.id}
+                aria-label={host ? `${title}, ${host}` : title}
+                aria-current={
+                  props.expandedId === tile.id || selected.has(tile.id) ? 'true' : undefined
+                }
+                title={host ? `${title}\n${host}` : title}
+                onClick={() => props.onFocus(tile.id)}
+                onMouseDown={(event) => {
+                  // No autoscroll on middle-press: middle-click closes, as in a tab strip.
+                  if (event.button === 1) event.preventDefault();
+                }}
+                onMouseUp={(event) => {
+                  if (event.button === 1) props.onClose(tile.id);
+                }}
+              >
+                <Favicon src={icon} className="rail__icon" fallback={letter} />
+                {page?.loading && <span className="rail__loading" aria-hidden />}
+              </button>
+              <button
+                type="button"
+                className="close-badge rail__close"
+                aria-label={`Close ${title}`}
+                title="Close tile"
+                onClick={() => props.onClose(tile.id)}
+              >
+                <Icon name="close" size={10} strokeWidth={2.25} />
+              </button>
+            </div>
           );
         })}
       </div>

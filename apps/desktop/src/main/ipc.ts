@@ -172,8 +172,8 @@ export function registerIpc(window: BrowserWindow, services: Services): () => vo
     IpcChannel.spacesDelete,
     (event, id) => invokedByShell(event) && spaces.remove(id),
   );
-  ipcMain.handle(IpcChannel.spacesMenu, (event, id) =>
-    invokedByShell(event) ? spaces.menu(window, id) : null,
+  ipcMain.handle(IpcChannel.spacesTileCount, (event, id) =>
+    invokedByShell(event) ? spaces.tileCount(id) : 0,
   );
   ipcMain.handle(IpcChannel.themeGet, (event) =>
     invokedByShell(event) ? spaces.theme() : 'system',
@@ -189,7 +189,7 @@ export function registerIpc(window: BrowserWindow, services: Services): () => vo
       IpcChannel.spacesList,
       IpcChannel.spacesCreate,
       IpcChannel.spacesDelete,
-      IpcChannel.spacesMenu,
+      IpcChannel.spacesTileCount,
       IpcChannel.themeGet,
     ]) {
       ipcMain.removeHandler(channel);

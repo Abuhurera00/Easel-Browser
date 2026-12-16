@@ -150,7 +150,7 @@ export const IpcChannel = {
   spacesRecolor: 'spaces:recolor',
   spacesSetIcon: 'spaces:set-icon',
   spacesDelete: 'spaces:delete',
-  spacesMenu: 'spaces:menu',
+  spacesTileCount: 'spaces:tile-count',
   spacesSetActive: 'spaces:set-active',
   themeGet: 'theme:get',
   themeSet: 'theme:set',
@@ -219,7 +219,6 @@ export interface UpdatesApi {
 }
 
 /** What the user picked in a space's menu. "delete" means they also confirmed it. */
-export type SpaceMenuChoice = 'rename' | 'delete' | { color: SpaceColor } | { icon: SpaceIcon };
 
 export interface SpacesApi {
   list(): Promise<{ spaces: SpaceInfo[]; activeId: string }>;
@@ -229,8 +228,8 @@ export interface SpacesApi {
   setIcon(id: string, icon: SpaceIcon): void;
   /** Delete a space that is not the active one, with its tiles. */
   remove(id: string): Promise<boolean>;
-  /** Show the space's menu (rename, colour, delete) at the pointer. */
-  menu(id: string): Promise<SpaceMenuChoice | null>;
+  /** How many tiles a space has (asked before deleting it). */
+  tileCount(id: string): Promise<number>;
   setActive(id: string): void;
 }
 

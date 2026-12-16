@@ -12,12 +12,14 @@ import {
   Minus,
   Monitor,
   Moon,
+  PencilLine,
   Plus,
   RotateCw,
   Scan,
   Search,
   Smartphone,
   Sun,
+  Trash2,
   SunMoon,
   X,
   type LucideIcon,
@@ -52,6 +54,8 @@ const ICONS = {
   search: Search,
   more: Ellipsis,
   check: Check,
+  edit: PencilLine,
+  trash: Trash2,
 } satisfies Record<string, LucideIcon>;
 
 export type IconName = keyof typeof ICONS;

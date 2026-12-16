@@ -1,4 +1,4 @@
-import { dialog, Menu, nativeTheme, type BrowserWindow } from 'electron';
+import { nativeTheme, type BrowserWindow } from 'electron';
 import {
   cleanSpaceName,
   DEFAULT_BOARD_ID,
@@ -9,21 +9,12 @@ import {
   type SpaceColor,
   type SpaceInfo,
 } from '../shared/board';
-import type { SpaceMenuChoice, ThemeSetting } from '../shared/ipc';
+import type { ThemeSetting } from '../shared/ipc';
 import type { SnapshotFiles } from './snapshots';
 import type { Store } from './store';
 
 const ACTIVE_SPACE_SETTING = 'activeSpace';
 const THEME_SETTING = 'theme';
-
-const COLOR_LABELS: Record<SpaceColor, string> = {
-  cobalt: 'Blue',
-  green: 'Green',
-  amber: 'Amber',
-  red: 'Red',
-  teal: 'Teal',
-  slate: 'Grey',
-};
 
 /** Window background for each theme, so there is no flash of the wrong colour on resize. */
 const BACKGROUND = { light: '#f3f3f1', dark: '#101012' };
@@ -115,65 +106,9 @@ export class Spaces {
     return true;
   }
 
-  /** Native menu for a space (it is drawn above page views, unlike HTML). */
-  menu(window: BrowserWindow, id: unknown): Promise<SpaceMenuChoice | null> {
-    const { spaces } = this.list();
-    const space = spaces.find((candidate) => candidate.id === id);
-    if (!space) return Promise.resolve(null);
-
-    return new Promise((resolve) => {
-      let choice: SpaceMenuChoice | null = null;
-      const menu = Menu.buildFromTemplate([
-        { label: 'Rename…', click: () => (choice = 'rename') },
-        {
-          label: 'Icon',
-          submenu: SPACE_ICONS.map((icon) => ({
-            label: icon,
-            type: 'radio' as const,
-            checked: space.icon === icon,
-            click: () => (choice = { icon }),
-          })),
-        },
-        {
-          label: 'Colour',
-          submenu: SPACE_COLORS.map((color) => ({
-            label: COLOR_LABELS[color],
-            type: 'radio' as const,
-            checked: space.color === color,
-            click: () => (choice = { color }),
-          })),
-        },
-        { type: 'separator' },
-        {
-          label: 'Delete space…',
-          enabled: spaces.length > 1,
-          click: () => (choice = 'delete'),
-        },
-      ]);
-      menu.popup({
-        window,
-        callback: () => {
-          if (choice !== 'delete') {
-            resolve(choice);
-            return;
-          }
-          const count = this.store.tileCount(space.id);
-          void dialog
-            .showMessageBox(window, {
-              type: 'warning',
-              buttons: ['Delete', 'Cancel'],
-              defaultId: 1,
-              cancelId: 1,
-              message: `Delete the space “${space.name}”?`,
-              detail:
-                count > 0
-                  ? `Its ${count} ${count === 1 ? 'tile' : 'tiles'} will be closed. This cannot be undone.`
-                  : 'This cannot be undone.',
-            })
-            .then(({ response }) => resolve(response === 0 ? 'delete' : null));
-        },
-      });
-    });
+  /** Tiles in a space, for the question asked before deleting it. */
+  tileCount(id: unknown): number {
+    return this.exists(id) ? this.store.tileCount(id) : 0;
   }
 
   theme(): ThemeSetting {

@@ -84,7 +84,7 @@ const api: EaselApi = {
     recolor: (id, color) => ipcRenderer.send(IpcChannel.spacesRecolor, id, color),
     setIcon: (id, icon) => ipcRenderer.send(IpcChannel.spacesSetIcon, id, icon),
     remove: (id) => ipcRenderer.invoke(IpcChannel.spacesDelete, id),
-    menu: (id) => ipcRenderer.invoke(IpcChannel.spacesMenu, id),
+    tileCount: (id) => ipcRenderer.invoke(IpcChannel.spacesTileCount, id),
     setActive: (id) => ipcRenderer.send(IpcChannel.spacesSetActive, id),
   },
   theme: {

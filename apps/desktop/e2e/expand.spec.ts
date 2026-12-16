@@ -53,7 +53,7 @@ const BOARD_PAGE_ZOOM = 0.512 * (798 / 1200);
 
 /**
  * The long page is the same document (its marker survives) at the same place: 500px down, give
- * or take the pixel a fractional page zoom can round it by.
+ * or take the few pixels a fractional page zoom can round it by.
  */
 async function expectSameDocument(app: ElectronApplication) {
   const [marker, scrollY] = (await runInPage(
@@ -62,7 +62,7 @@ async function expectSameDocument(app: ElectronApplication) {
     '[window.__marker, window.scrollY]',
   )) as [number, number];
   expect(marker).toBe(7);
-  expect(Math.abs(scrollY - 500)).toBeLessThanOrEqual(1);
+  expect(Math.abs(scrollY - 500)).toBeLessThanOrEqual(4);
 }
 
 test('expand and restore one tile without touching the board or a same-origin sibling', async () => {

@@ -8,13 +8,16 @@ interface SpacesBarProps {
   renamingId: string | null;
   onSwitch(id: string): void;
   onCreate(): void;
-  onMenu(id: string): void;
+  /** Open the space's menu (icon, rename, delete) below its button. */
+  onMenu(id: string, anchor: DOMRect): void;
+  onDelete(id: string): void;
   onRename(id: string, name: string | null): void;
 }
 
 /**
  * The spaces switcher, floating at the top of the window: one icon per space; the active space
- * also shows its name. Plus "+" for a new one.
+ * also shows its name. Hovering a space shows its close button; right-click opens its menu.
+ * Plus "+" for a new one.
  */
 export function SpacesBar(props: SpacesBarProps) {
   const { spaces, activeId, renamingId } = props;
@@ -28,28 +31,43 @@ export function SpacesBar(props: SpacesBarProps) {
             onDone={(name) => props.onRename(space.id, name)}
           />
         ) : (
-          <button
+          <div
             key={space.id}
-            type="button"
-            role="tab"
-            aria-selected={space.id === activeId}
-            className={space.id === activeId ? 'space space--active' : 'space'}
+            className={space.id === activeId ? 'space-item space-item--active' : 'space-item'}
             data-space-id={space.id}
-            title={`${index < 9 ? `${space.name} (Ctrl+${index + 1})` : space.name}\nDouble-click to rename, right-click for more`}
-            onClick={() => props.onSwitch(space.id)}
-            onDoubleClick={() => props.onRename(space.id, '')}
-            onContextMenu={(event) => {
-              event.preventDefault();
-              props.onMenu(space.id);
-            }}
           >
-            <span className="space__icon" aria-hidden>
-              {space.icon}
-            </span>
-            <span className={space.id === activeId ? 'space__name' : 'space__name sr-only'}>
-              {space.name}
-            </span>
-          </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={space.id === activeId}
+              className={space.id === activeId ? 'space space--active' : 'space'}
+              title={`${index < 9 ? `${space.name} (Ctrl+${index + 1})` : space.name}\nDouble-click to rename, right-click to change its icon`}
+              onClick={() => props.onSwitch(space.id)}
+              onDoubleClick={() => props.onRename(space.id, '')}
+              onContextMenu={(event) => {
+                event.preventDefault();
+                props.onMenu(space.id, event.currentTarget.getBoundingClientRect());
+              }}
+            >
+              <span className="space__icon" aria-hidden>
+                {space.icon}
+              </span>
+              <span className={space.id === activeId ? 'space__name' : 'space__name sr-only'}>
+                {space.name}
+              </span>
+            </button>
+            {spaces.length > 1 && (
+              <button
+                type="button"
+                className="close-badge space__close"
+                aria-label={`Delete space ${space.name}`}
+                title="Delete space"
+                onClick={() => props.onDelete(space.id)}
+              >
+                <Icon name="close" size={10} strokeWidth={2.25} />
+              </button>
+            )}
+          </div>
         ),
       )}
       <button

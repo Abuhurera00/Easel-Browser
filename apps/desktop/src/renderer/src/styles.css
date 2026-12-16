@@ -72,6 +72,7 @@
   --on-accent: #ffffff;
   --trail: rgba(37, 99, 235, 0.45);
   --danger: #d1302a;
+  --danger-fill: #d1302a;
   --danger-soft: rgba(209, 48, 42, 0.05);
   --skeleton: rgba(20, 20, 24, 0.06);
   --scrim: rgba(20, 20, 24, 0.18);
@@ -131,6 +132,7 @@
     --accent-ring: rgba(122, 162, 255, 0.55);
     --trail: rgba(122, 162, 255, 0.5);
     --danger: #ff7b72;
+    --danger-fill: #d93a3f;
     --danger-soft: rgba(255, 123, 114, 0.06);
     --skeleton: rgba(255, 255, 255, 0.07);
     --scrim: rgba(0, 0, 0, 0.45);
@@ -731,6 +733,254 @@ input {
   50% {
     opacity: 0.25;
   }
+}
+
+/* ---------- Close badges (tabs and spaces) ---------- */
+
+.space-item,
+.rail__entry {
+  position: relative;
+  display: flex;
+  flex: none;
+}
+
+/* A small round x on the item's top-right corner, shown while the item is hovered. */
+.close-badge {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--glass-strong);
+  color: var(--muted);
+  box-shadow:
+    0 0 0 0.5px var(--line-strong),
+    0 1px 3px rgba(20, 20, 24, 0.18);
+  opacity: 0;
+  transform: scale(0.7);
+  pointer-events: none;
+  transition:
+    opacity var(--fast) var(--ease),
+    transform var(--fast) var(--spring),
+    background-color var(--fast) var(--ease),
+    color var(--fast) var(--ease);
+}
+
+.space-item:hover .close-badge,
+.rail__entry:hover .close-badge,
+.close-badge:focus-visible {
+  opacity: 1;
+  transform: scale(1);
+  pointer-events: auto;
+}
+
+.close-badge:hover {
+  background: var(--danger-fill);
+  color: #fff;
+}
+
+.close-badge:active {
+  transform: scale(0.88);
+}
+
+/* ---------- Popover (space menu) ---------- */
+
+.popover {
+  position: fixed;
+  z-index: 20;
+  padding: 6px;
+  border-radius: var(--radius-l);
+  background: var(--glass-strong);
+  -webkit-backdrop-filter: blur(28px) saturate(180%);
+  backdrop-filter: blur(28px) saturate(180%);
+  box-shadow: var(--shadow-panel);
+  animation: pop-in var(--medium) var(--spring);
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.97);
+  }
+}
+
+.popover__label {
+  padding: 4px 8px 6px;
+  color: var(--muted);
+  font-size: var(--text-meta);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.popover__divider {
+  height: 1px;
+  margin: 6px 4px;
+  background: var(--line);
+}
+
+.popover__item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 30px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-s);
+  background: transparent;
+  color: var(--ink);
+  font-size: var(--text-m);
+  text-align: left;
+}
+
+.popover__item:hover:not(:disabled),
+.popover__item:focus-visible {
+  background: var(--hover);
+  outline: none;
+}
+
+.popover__item:disabled {
+  opacity: 0.4;
+}
+
+.popover__item--danger {
+  color: var(--danger);
+}
+
+.popover__item--danger:hover:not(:disabled) {
+  background: var(--danger-soft);
+}
+
+.space-menu__icons {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 2px;
+}
+
+.space-menu__icon {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-s);
+  background: transparent;
+  font-family: 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif;
+  font-size: 18px;
+  line-height: 1;
+  transition:
+    background-color var(--fast) var(--ease),
+    transform var(--fast) var(--spring);
+}
+
+.space-menu__icon:hover {
+  background: var(--hover);
+  transform: scale(1.12);
+}
+
+.space-menu__icon[aria-checked='true'] {
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+
+/* ---------- Confirmation dialog ---------- */
+
+.dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: grid;
+  place-items: center;
+  background: var(--backdrop);
+  animation: fade-in var(--medium) var(--ease);
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.dialog {
+  width: min(360px, calc(100vw - 32px));
+  padding: 20px 20px 16px;
+  border-radius: var(--radius-island);
+  background: var(--surface);
+  box-shadow: var(--shadow-panel);
+  animation: pop-in var(--medium) var(--spring);
+}
+
+.dialog__title {
+  margin: 0 0 6px;
+  color: var(--ink);
+  font-size: var(--text-l);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.dialog__body {
+  color: var(--muted);
+  font-size: var(--text-m);
+  line-height: 1.45;
+}
+
+.dialog__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 20px;
+}
+
+.dialog__button {
+  height: 30px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--radius-s);
+  background: var(--sunken);
+  color: var(--ink);
+  font-size: var(--text-m);
+  font-weight: 500;
+  transition:
+    background-color var(--fast) var(--ease),
+    transform var(--fast) var(--ease);
+}
+
+.dialog__button:hover {
+  background: var(--press);
+}
+
+.dialog__button:active {
+  transform: scale(0.96);
+}
+
+.dialog__button--primary {
+  background: var(--accent-fill);
+  color: var(--on-accent);
+}
+
+.dialog__button--danger {
+  background: var(--danger-fill);
+  color: #fff;
+}
+
+.dialog__button--danger:hover {
+  background: var(--danger-fill);
+  filter: brightness(1.08);
+}
+
+.dialog__button--primary:hover {
+  background: var(--accent-fill-hover);
 }
 
 /* ---------- Tiles ---------- */
