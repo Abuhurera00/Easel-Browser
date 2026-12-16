@@ -125,15 +125,15 @@ test('theme switch cycles System, Light, Dark and is remembered', async () => {
   const toggle = page.locator('.theme-toggle');
   await toggle.click();
   await expect.poll(source).toBe('light');
-  await expect.poll(paper).toBe('#f4f1ea');
+  await expect.poll(paper).toBe('#f3f3f1');
   await toggle.click();
   await expect.poll(source).toBe('dark');
-  await expect.poll(paper).toBe('#1a1917');
+  await expect.poll(paper).toBe('#101012');
 
   await app.close();
   ({ app, page } = await launchApp(env));
   await page.emulateMedia({ colorScheme: null });
   expect(await source()).toBe('dark');
-  await expect.poll(paper).toBe('#1a1917');
+  await expect.poll(paper).toBe('#101012');
   await app.close();
 });

@@ -24,6 +24,22 @@ import {
 import { matchShortcut, type ShortcutAction } from '../shared/shortcuts';
 import { DEFAULT_SEARCH_URL, isAllowedTileUrl } from '../shared/url';
 import { sanitizeHistory, type TileHistory } from '../shared/tab-history';
+import { mobileClientHints, userAgentFor } from './user-agent';
+import {
+  escapeLeavesExpanded,
+  parseProbe,
+  pickDragSource,
+  PROBE_READ,
+  PROBE_SCRIPT,
+  PROBE_WORLD,
+  type ProbeState,
+} from './page-probe';
+
+/** How long an Escape press is given to reach the page's own handlers. */
+const ESCAPE_CHECK_MS = 40;
+
+/** How long a re-zoomed page stays behind its snapshot before it is shown. */
+const REVEAL_DELAY_MS = 60;
 
 /** Session shared by all tiles for now. Per-space sessions come later. */
 const TILE_PARTITION = 'persist:easel-tiles';
@@ -59,7 +75,16 @@ interface TileEntry {
   cornerRadius: number;
   visible: boolean;
   lastSnapshotAt: number;
-  capturing: boolean;
+  /** The snapshot being taken, if any. */
+  capturing: Promise<boolean> | false;
+  /** Shown expanded over the canvas (see TileLayout.presented). */
+  presented: boolean;
+  /** Mobile view: phone user agent and client hints. */
+  mobile: boolean;
+  /** Escape presses the page's probe had counted at the last check. */
+  escapes: number;
+  /** Pending reveal of a page that was just re-zoomed (see layout). */
+  revealTimer?: NodeJS.Timeout | undefined;
   historyTimer?: NodeJS.Timeout | undefined;
 }
 
@@ -86,6 +111,8 @@ function truncate(text: string, max: number): string {
 export class TileManager {
   private readonly tiles = new Map<string, TileEntry>();
   private order: string[] = [];
+  /** WebContents ids of pages in mobile view, for request headers. */
+  private readonly mobileContents = new Set<number>();
 
   private readonly snapshotTimer: NodeJS.Timeout;
   private readonly scrollTimer: NodeJS.Timeout;
@@ -99,6 +126,15 @@ export class TileManager {
   ) {
     this.layer = new View();
     this.window.contentView.addChildView(this.layer);
+    // Pages in mobile view must look like a phone in request headers too, not only in the
+    // user agent string.
+    tileSession().webRequest.onBeforeSendHeaders((details, callback) => {
+      const mobile =
+        details.webContentsId !== undefined && this.mobileContents.has(details.webContentsId);
+      callback({
+        requestHeaders: mobile ? mobileClientHints(details.requestHeaders) : details.requestHeaders,
+      });
+    });
     this.snapshotTimer = setInterval(() => this.refreshSnapshots(), SNAPSHOT_INTERVAL_MS);
     this.scrollTimer = setInterval(() => this.recordScrolls(), SCROLL_INTERVAL_MS);
   }
@@ -160,7 +196,7 @@ export class TileManager {
     this.tiles.get(id)?.view.webContents.focus();
   }
 
-  create(id: string, url: string): void {
+  create(id: string, url: string, mobile = false): void {
     if (this.tiles.has(id)) {
       this.navigate(id, url);
       return;
@@ -173,10 +209,15 @@ export class TileManager {
         nodeIntegration: false,
         webviewTag: false,
         safeDialogs: true,
+        // Chromium shares page zoom between pages of the same site by default. Every tile has
+        // its own zoom (it follows the canvas, and an expanded tile differs from its siblings).
+        zoomMode: 'isolated',
       },
     });
     view.setVisible(false);
     view.setBackgroundColor('#ffffff');
+    view.webContents.setUserAgent(userAgentFor(mobile, process.versions.chrome));
+    if (mobile) this.mobileContents.add(view.webContents.id);
     this.layer.addChildView(view);
     this.tiles.set(id, {
       view,
@@ -186,6 +227,9 @@ export class TileManager {
       visible: false,
       lastSnapshotAt: 0,
       capturing: false,
+      presented: false,
+      mobile,
+      escapes: 0,
     });
     this.order.push(id);
     this.wire(id, view);
@@ -199,15 +243,36 @@ export class TileManager {
     }
   }
 
+  /** Switch a page between desktop and mobile view; the page reloads to get its new layout. */
+  private setMobile(entry: TileEntry, mobile: boolean): void {
+    entry.mobile = mobile;
+    const contents = entry.view.webContents;
+    if (contents.isDestroyed()) return;
+    if (mobile) this.mobileContents.add(contents.id);
+    else this.mobileContents.delete(contents.id);
+    contents.setUserAgent(userAgentFor(mobile, process.versions.chrome));
+    // Reload once the page has its new size (sent in the same layout), so the new document
+    // starts at phone or desktop width rather than re-laying out after it loads.
+    setTimeout(() => {
+      if (contents.isDestroyed()) return;
+      const url = contents.getURL();
+      if (url && url !== 'about:blank') contents.reload();
+    }, 80);
+  }
+
   destroy(id: string): void {
     const entry = this.tiles.get(id);
     if (!entry) return;
     clearTimeout(entry.historyTimer);
+    clearTimeout(entry.revealTimer);
     this.saveHistory(id, entry);
     this.tiles.delete(id);
     this.order = this.order.filter((other) => other !== id);
     this.layer.removeChildView(entry.view);
+    this.mobileContents.delete(entry.view.webContents.id);
     entry.view.webContents.close();
+    this.errors.delete(id);
+    this.favicons.delete(id);
   }
 
   destroyAll(): void {
@@ -241,11 +306,15 @@ export class TileManager {
       const entry = this.tiles.get(layout.id);
       if (!entry) continue;
 
+      entry.presented = layout.presented === true;
+      const mobile = layout.mobile === true;
+      if (mobile !== entry.mobile) this.setMobile(entry, mobile);
       const visible = layout.visible && layout.bounds.width >= 1 && layout.bounds.height >= 1;
       // Zoom is applied even while hidden: it takes the page a frame or two to re-render at a
       // new zoom, so doing it early means the page is already right when it is shown again.
       const zoomFactor = Math.min(MAX_PAGE_ZOOM, Math.max(MIN_PAGE_ZOOM, layout.zoomFactor));
-      if (Math.abs(zoomFactor - entry.zoomFactor) > 1e-4) {
+      const rezoomed = Math.abs(zoomFactor - entry.zoomFactor) > 1e-4;
+      if (rezoomed) {
         entry.view.webContents.setZoomFactor(zoomFactor);
         entry.zoomFactor = zoomFactor;
       }
@@ -269,11 +338,22 @@ export class TileManager {
       if (visible !== entry.visible) {
         // Grab the last frame and scroll position before the page disappears.
         if (!visible) {
-          this.captureSnapshot(layout.id);
+          void this.captureSnapshot(layout.id);
           this.recordScroll(layout.id);
         }
-        entry.view.setVisible(visible);
+        clearTimeout(entry.revealTimer);
+        entry.revealTimer = undefined;
         entry.visible = visible;
+        if (visible && rezoomed) {
+          // A page shown at a new zoom needs a frame or two to re-render; until then the tile's
+          // snapshot (already at the right size) stays in view instead of a stale frame.
+          entry.revealTimer = setTimeout(() => {
+            entry.revealTimer = undefined;
+            if (entry.visible && !entry.view.webContents.isDestroyed()) entry.view.setVisible(true);
+          }, REVEAL_DELAY_MS);
+        } else {
+          entry.view.setVisible(visible);
+        }
       }
     }
 
@@ -292,9 +372,9 @@ export class TileManager {
   }
 
   /** Ask the shell to open `url` in a new tile next to `parentId`. */
-  private openInNewTile(parentId: string, url: string): void {
+  private openInNewTile(parentId: string, url: string, background: boolean): void {
     if (!isAllowedTileUrl(url) || url === 'about:blank') return;
-    const request: OpenTileRequest = { parentId, url };
+    const request: OpenTileRequest = { parentId, url, background };
     this.send(IpcChannel.tileOpenRequest, request);
   }
 
@@ -308,7 +388,10 @@ export class TileManager {
 
     if (params.linkURL && isAllowedTileUrl(params.linkURL)) {
       section([
-        { label: 'Open link in new tile', click: () => this.openInNewTile(id, params.linkURL) },
+        {
+          label: 'Open link in new tile',
+          click: () => this.openInNewTile(id, params.linkURL, true),
+        },
         { label: 'Copy link address', click: () => clipboard.writeText(params.linkURL) },
       ]);
     }
@@ -318,7 +401,7 @@ export class TileManager {
           ? [
               {
                 label: 'Open image in new tile',
-                click: () => this.openInNewTile(id, params.srcURL),
+                click: () => this.openInNewTile(id, params.srcURL, true),
               },
             ]
           : []),
@@ -343,7 +426,11 @@ export class TileManager {
         {
           label: `Search for “${truncate(text, 30)}”`,
           click: () =>
-            this.openInNewTile(id, DEFAULT_SEARCH_URL + encodeURIComponent(text.slice(0, 500))),
+            this.openInNewTile(
+              id,
+              DEFAULT_SEARCH_URL + encodeURIComponent(text.slice(0, 500)),
+              false,
+            ),
         },
       ]);
     }
@@ -366,32 +453,73 @@ export class TileManager {
         !entry.view.webContents.isLoading() &&
         now - entry.lastSnapshotAt >= SNAPSHOT_INTERVAL_MS
       ) {
-        this.captureSnapshot(id);
+        void this.captureSnapshot(id);
       }
     }
   }
 
-  private captureSnapshot(id: string): void {
+  private readProbe(id: string): Promise<ProbeState | null> {
+    const contents = this.tiles.get(id)?.view.webContents;
+    if (!contents || contents.isDestroyed()) return Promise.resolve(null);
+    return contents
+      .executeJavaScriptInIsolatedWorld(PROBE_WORLD, [{ code: PROBE_READ }])
+      .then(parseProbe, () => null);
+  }
+
+  /** After an Escape in an expanded page: leave unless the page handled the key itself. */
+  private async checkEscape(id: string): Promise<void> {
+    // Let the key reach the page's own handlers first.
+    await new Promise((resolve) => setTimeout(resolve, ESCAPE_CHECK_MS));
     const entry = this.tiles.get(id);
-    if (!entry || entry.capturing || !entry.visible || entry.view.webContents.isDestroyed()) return;
-    entry.capturing = true;
-    entry.view.webContents
+    if (!entry?.presented) return;
+    const state = await this.readProbe(id);
+    const leave = escapeLeavesExpanded(state, entry.escapes);
+    if (state) entry.escapes = state.escapes;
+    if (leave) this.send(IpcChannel.tileEscape, id);
+  }
+
+  /** Which tile a link dropped on the canvas was dragged out of, if any. */
+  async dragSource(url: string): Promise<string | null> {
+    const ids = [...this.tiles.keys()];
+    const states = await Promise.all(ids.map((id) => this.readProbe(id)));
+    return pickDragSource(
+      ids.map((id, index) => ({ id, state: states[index] ?? null })),
+      url,
+      Date.now(),
+    );
+  }
+
+  /** Snapshot a visible page now, e.g. right before the shell animates its tile. */
+  capture(id: string): Promise<boolean> {
+    return this.captureSnapshot(id);
+  }
+
+  private captureSnapshot(id: string): Promise<boolean> {
+    const entry = this.tiles.get(id);
+    if (!entry || !entry.visible || entry.view.webContents.isDestroyed()) {
+      return Promise.resolve(false);
+    }
+    if (entry.capturing) return entry.capturing;
+    const capturing = entry.view.webContents
       .capturePage()
       .then((image) => {
-        if (image.isEmpty() || !this.tiles.has(id)) return;
+        if (image.isEmpty() || !this.tiles.has(id)) return false;
         const { width } = image.getSize();
         const scaled =
           width > SNAPSHOT_MAX_WIDTH ? image.resize({ width: SNAPSHOT_MAX_WIDTH }) : image;
         const url = this.storage.saveSnapshot(id, scaled.toJPEG(75));
-        if (!url) return;
+        if (!url) return false;
         const snapshot: TileSnapshot = { id, url };
         entry.lastSnapshotAt = Date.now();
         this.send(IpcChannel.tileSnapshot, snapshot);
+        return true;
       })
-      .catch(() => undefined)
+      .catch(() => false)
       .finally(() => {
         entry.capturing = false;
       });
+    entry.capturing = capturing;
+    return capturing;
   }
 
   private recordScrolls(): void {
@@ -462,22 +590,33 @@ export class TileManager {
       loading: contents.isLoading(),
       canGoBack: contents.navigationHistory.canGoBack(),
       canGoForward: contents.navigationHistory.canGoForward(),
+      error: this.errors.get(id) ?? null,
     };
     this.send(IpcChannel.tileState, state);
   }
 
   private readonly favicons = new Map<string, string>();
+  /** Chromium error name of each tile's last failed main-frame load. */
+  private readonly errors = new Map<string, string>();
 
   private wire(id: string, view: WebContentsView): void {
     const contents = view.webContents;
     const push = () => this.pushState(id);
 
     contents.on('did-start-loading', push);
+    // A fresh document gets a fresh probe (see page-probe.ts).
+    contents.on('dom-ready', () => {
+      const entry = this.tiles.get(id);
+      if (entry) entry.escapes = 0;
+      contents
+        .executeJavaScriptInIsolatedWorld(PROBE_WORLD, [{ code: PROBE_SCRIPT }])
+        .catch(() => {});
+    });
     contents.once('did-finish-load', () => this.restoreScroll(id));
     contents.on('did-stop-loading', () => {
       push();
       // Give the page a moment to paint, then take a fresh snapshot.
-      setTimeout(() => this.captureSnapshot(id), 600);
+      setTimeout(() => void this.captureSnapshot(id), 600);
     });
     contents.on('did-navigate', push);
     contents.on('did-navigate-in-page', push);
@@ -485,7 +624,14 @@ export class TileManager {
     for (const event of ['did-navigate', 'did-navigate-in-page', 'page-title-updated'] as const) {
       contents.on(event as 'did-navigate', () => this.scheduleHistorySave(id));
     }
-    contents.on('did-fail-load', push);
+    // A failed load stays failed until the next main-frame navigation starts (Chromium then
+    // shows an empty error page, which the shell replaces with its own).
+    contents.on('did-fail-load', (_event, code, description, _url, isMainFrame) => {
+      // -3 is ERR_ABORTED: the user stopped it, or another navigation replaced it.
+      if (isMainFrame && code !== -3)
+        this.errors.set(id, truncate(description || `Error ${code}`, 80));
+      push();
+    });
     contents.on('page-favicon-updated', (_event, favicons) => {
       const icon = favicons.find((candidate) => /^https?:/.test(candidate));
       if (icon) this.favicons.set(id, icon);
@@ -493,7 +639,10 @@ export class TileManager {
       push();
     });
     contents.on('did-start-navigation', (details) => {
-      if (details.isMainFrame && !details.isSameDocument) this.favicons.delete(id);
+      if (details.isMainFrame && !details.isSameDocument) {
+        this.favicons.delete(id);
+        if (this.errors.delete(id)) push();
+      }
     });
 
     // Only web URLs may load in a tile.
@@ -505,9 +654,10 @@ export class TileManager {
     });
 
     // Links that want a new window become new tiles next to this one.
-    contents.setWindowOpenHandler(({ url }) => {
+    // Ctrl/Cmd-click and middle-click arrive as background-tab; target=_blank as foreground-tab.
+    contents.setWindowOpenHandler(({ url, disposition }) => {
       if (isAllowedTileUrl(url) && url !== 'about:blank') {
-        this.openInNewTile(id, url);
+        this.openInNewTile(id, url, disposition === 'background-tab');
       } else if (/^mailto:/i.test(url)) {
         void shell.openExternal(url);
       }
@@ -542,6 +692,13 @@ export class TileManager {
     // App shortcuts keep working while the page has keyboard focus.
     contents.on('before-input-event', (event, input) => {
       if (input.type !== 'keyDown') return;
+      // Escape leaves an expanded tile, like leaving full screen, unless the page uses it
+      // itself (to close its own menu or dialog). The page sees the key first and keeps focus.
+      const plain = !input.control && !input.meta && !input.alt && !input.shift;
+      if (input.key === 'Escape' && plain && this.tiles.get(id)?.presented) {
+        void this.checkEscape(id);
+        return;
+      }
       const action = matchShortcut(
         {
           key: input.key,

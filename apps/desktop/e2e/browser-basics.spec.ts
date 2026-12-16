@@ -67,7 +67,7 @@ test('browser basics: find, shortcuts, palette, history, permissions, downloads,
       width: canvasBox!.width,
       height: canvasBox!.height,
     });
-  await expect(page.locator('.bottom-bar .toolbar')).toBeVisible();
+  await expect(page.locator('.chrome .toolbar')).toBeVisible();
 
   // A tile with a page to search.
   await page.mouse.dblclick(400, 360);

@@ -14,6 +14,19 @@ export const TEST_PAGES: Record<string, string> = {
     (_, i) =>
       `<section style="height:120px;background:hsl(${i * 6} 70% 85%)">Section ${i}</section>`,
   ).join('')}</body>`,
+  // Reports the layout width and user agent the page sees.
+  '/viewport': `<title>Easel Viewport</title><meta name="viewport" content="width=device-width">
+    <body><p id="out"></p><script>
+      const show = () => (document.getElementById('out').textContent = innerWidth + ' ' + navigator.userAgent);
+      show(); addEventListener('resize', show);
+    </script></body>`,
+  // Handles Escape itself, like a page closing its own dialog.
+  '/dialog': `<title>Easel Dialog Page</title><body><p>dialog</p><script>
+      window.__escapes = 0;
+      addEventListener('keydown', (event) => {
+        if (event.key === 'Escape') { event.preventDefault(); window.__escapes += 1; }
+      });
+    </script></body>`,
 };
 
 /** Serves TEST_PAGES on a random local port. Returns host:port and a close function. */

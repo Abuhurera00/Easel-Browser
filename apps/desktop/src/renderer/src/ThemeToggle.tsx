@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import type { ThemeSetting } from '../../shared/ipc';
+import { Icon, type IconName } from './Icons';
 
 const NEXT: Record<ThemeSetting, ThemeSetting> = { system: 'light', light: 'dark', dark: 'system' };
 const LABEL: Record<ThemeSetting, string> = { system: 'System', light: 'Light', dark: 'Dark' };
-const ICON: Record<ThemeSetting, string> = { system: '◐', light: '☀', dark: '☾' };
+const ICON: Record<ThemeSetting, IconName> = { system: 'system', light: 'sun', dark: 'moon' };
 
 /** Cycles System, Light, Dark. Web pages follow it too. */
 export function ThemeToggle() {
@@ -23,7 +24,7 @@ export function ThemeToggle() {
   return (
     <button
       type="button"
-      className="bar-button theme-toggle"
+      className="icon-button theme-toggle"
       aria-label={`Theme: ${LABEL[theme]}. Switch to ${LABEL[NEXT[theme]]}`}
       title={`Theme: ${LABEL[theme]}`}
       onClick={() => {
@@ -32,7 +33,7 @@ export function ThemeToggle() {
         api.set(next);
       }}
     >
-      <span aria-hidden>{ICON[theme]}</span>
+      <Icon name={ICON[theme]} />
     </button>
   );
 }

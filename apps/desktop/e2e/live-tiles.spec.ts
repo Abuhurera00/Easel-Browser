@@ -39,8 +39,12 @@ test('live tiles: load pages, follow the canvas, open links as tiles', async () 
   await page.mouse.move(1200, 100);
   await page.mouse.wheel(0, 200);
   await expect.poll(async () => (await nativeViews(app))[0]?.bounds.y).toBeLessThan(yBefore - 100);
+  // Back again: a page under the floating controls would step back behind its snapshot.
+  await page.mouse.wheel(0, -200);
+  await expect.poll(async () => (await nativeViews(app))[0]?.bounds.y).toBeCloseTo(yBefore, -1);
 
-  // Zooming the canvas zooms the page by the same factor.
+  // Zooming the canvas zooms the page by the same factor (times the scale that fits a desktop
+  // layout, 1200px wide, into the tile's 798px page).
   await page.keyboard.down('Control');
   await page.mouse.wheel(0, 300);
   await page.keyboard.up('Control');
@@ -51,14 +55,16 @@ test('live tiles: load pages, follow the canvas, open links as tiles', async () 
   const zoom = (await zoomPercent()) / 100;
   await expect
     .poll(async () => (await nativeViews(app))[0]?.zoomFactor ?? 0)
-    .toBeCloseTo(Math.max(zoom, 0.25), 1);
+    .toBeCloseTo(Math.max(zoom * (798 / 1200), 0.25), 1);
 
   // Zooming far out hides the live page and shows the title instead.
   for (let i = 0; i < 6; i += 1) await page.keyboard.press(`${mod}+-`);
   await expect.poll(async () => (await nativeViews(app))[0]?.visible).toBe(false);
   await expect(page.locator('.tile__body')).toHaveAttribute('data-state', 'snapshot');
-  await page.keyboard.press(`${mod}+0`);
+  // Zoom to fit brings it back, clear of the floating controls, and live again.
+  await page.keyboard.press('Shift+1');
   await expect.poll(async () => (await nativeViews(app))[0]?.visible).toBe(true);
+  await page.keyboard.press(`${mod}+0`);
 
   // A target=_blank link opens a new tile beside its parent.
   const parentId = await page.locator('.tile').first().getAttribute('data-tile-id');

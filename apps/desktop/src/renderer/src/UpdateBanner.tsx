@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { UpdateStatus } from '../../shared/ipc';
+import { Icon } from './Icons';
 
 /** Small card in the bottom-left corner when a new version is on its way or ready. */
 export function UpdateBanner() {
@@ -44,7 +45,7 @@ export function UpdateBanner() {
           title="Later"
           onClick={() => setDismissed(`${status.state}:${status.version}`)}
         >
-          ×
+          <Icon name="close" />
         </button>
       )}
     </div>

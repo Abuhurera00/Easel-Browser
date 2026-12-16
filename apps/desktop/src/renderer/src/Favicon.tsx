@@ -11,5 +11,7 @@ interface FaviconProps {
 export function Favicon({ src, className, fallback }: FaviconProps) {
   const [failed, setFailed] = useState<string | null>(null);
   if (!src || failed === src) return <>{fallback}</>;
-  return <img className={className} src={src} alt="" onError={() => setFailed(src)} />;
+  return (
+    <img className={className} src={src} alt="" draggable={false} onError={() => setFailed(src)} />
+  );
 }

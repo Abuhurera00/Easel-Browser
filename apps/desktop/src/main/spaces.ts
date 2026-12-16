@@ -3,7 +3,9 @@ import {
   cleanSpaceName,
   DEFAULT_BOARD_ID,
   isSafeTileId,
+  isSpaceIcon,
   SPACE_COLORS,
+  SPACE_ICONS,
   type SpaceColor,
   type SpaceInfo,
 } from '../shared/board';
@@ -24,7 +26,31 @@ const COLOR_LABELS: Record<SpaceColor, string> = {
 };
 
 /** Window background for each theme, so there is no flash of the wrong colour on resize. */
-const BACKGROUND = { light: '#f4f1ea', dark: '#1a1917' };
+const BACKGROUND = { light: '#f3f3f1', dark: '#101012' };
+
+/** Height of the shell's title bar; the window buttons are drawn over its right end. */
+export const TITLE_BAR_HEIGHT = 40;
+
+/** Native window buttons: drawn straight on the canvas (transparent), in ink for the theme. */
+const TITLE_BAR = {
+  light: { color: '#00000000', symbolColor: '#1c1c1e' },
+  dark: { color: '#00000000', symbolColor: '#f2f2f4' },
+};
+
+/** Window-button overlay options for the current theme (Windows and Linux). */
+export function titleBarOverlay(): Electron.TitleBarOverlayOptions {
+  return {
+    ...(nativeTheme.shouldUseDarkColors ? TITLE_BAR.dark : TITLE_BAR.light),
+    height: TITLE_BAR_HEIGHT,
+  };
+}
+
+/** Keep the window's background and button colours in line with the theme. */
+export function paintWindowChrome(window: BrowserWindow): void {
+  if (window.isDestroyed()) return;
+  window.setBackgroundColor(nativeTheme.shouldUseDarkColors ? BACKGROUND.dark : BACKGROUND.light);
+  if (process.platform !== 'darwin') window.setTitleBarOverlay(titleBarOverlay());
+}
 
 export function isThemeSetting(value: unknown): value is ThemeSetting {
   return value === 'system' || value === 'light' || value === 'dark';
@@ -54,7 +80,12 @@ export class Spaces {
     let n = spaces.length + 1;
     while (used.has(`Space ${n}`)) n += 1;
     const color = SPACE_COLORS[spaces.length % SPACE_COLORS.length] ?? 'cobalt';
-    return this.store.createSpace(`Space ${n}`, color);
+    const taken = new Set(spaces.map((space) => space.icon));
+    const icon =
+      SPACE_ICONS.find((candidate) => !taken.has(candidate)) ??
+      SPACE_ICONS[spaces.length % SPACE_ICONS.length] ??
+      '🏠';
+    return this.store.createSpace(`Space ${n}`, color, icon);
   }
 
   rename(id: unknown, name: unknown): void {
@@ -66,6 +97,10 @@ export class Spaces {
     if (this.exists(id) && (SPACE_COLORS as readonly unknown[]).includes(color)) {
       this.store.recolorSpace(id, color as SpaceColor);
     }
+  }
+
+  setIcon(id: unknown, icon: unknown): void {
+    if (this.exists(id) && isSpaceIcon(icon)) this.store.setSpaceIcon(id, icon);
   }
 
   setActive(id: unknown): void {
@@ -90,6 +125,15 @@ export class Spaces {
       let choice: SpaceMenuChoice | null = null;
       const menu = Menu.buildFromTemplate([
         { label: 'Rename…', click: () => (choice = 'rename') },
+        {
+          label: 'Icon',
+          submenu: SPACE_ICONS.map((icon) => ({
+            label: icon,
+            type: 'radio' as const,
+            checked: space.icon === icon,
+            click: () => (choice = { icon }),
+          })),
+        },
         {
           label: 'Colour',
           submenu: SPACE_COLORS.map((color) => ({
@@ -141,11 +185,7 @@ export class Spaces {
   applyTheme(window: BrowserWindow | null, theme: ThemeSetting = this.theme()): void {
     nativeTheme.themeSource = theme;
     this.store.setSetting(THEME_SETTING, theme);
-    if (window && !window.isDestroyed()) {
-      window.setBackgroundColor(
-        nativeTheme.shouldUseDarkColors ? BACKGROUND.dark : BACKGROUND.light,
-      );
-    }
+    if (window) paintWindowChrome(window);
   }
 
   background(): string {

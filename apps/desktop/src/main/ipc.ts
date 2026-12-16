@@ -34,9 +34,9 @@ export function registerIpc(window: BrowserWindow, services: Services): () => vo
     event.senderFrame?.parent === null;
 
   const handlers: Record<string, (event: IpcMainEvent, ...args: unknown[]) => void> = {
-    [IpcChannel.tileCreate]: (event, id, url) => {
+    [IpcChannel.tileCreate]: (event, id, url, mobile) => {
       if (fromShell(event) && isTileId(id) && typeof url === 'string' && isAllowedTileUrl(url)) {
-        tiles.create(id, url);
+        tiles.create(id, url, mobile === true);
       }
     },
     [IpcChannel.tileDestroy]: (event, id) => {
@@ -103,6 +103,9 @@ export function registerIpc(window: BrowserWindow, services: Services): () => vo
     [IpcChannel.spacesRecolor]: (event, id, color) => {
       if (fromShell(event)) spaces.recolor(id, color);
     },
+    [IpcChannel.spacesSetIcon]: (event, id, icon) => {
+      if (fromShell(event)) spaces.setIcon(id, icon);
+    },
     [IpcChannel.spacesSetActive]: (event, id) => {
       if (fromShell(event)) spaces.setActive(id);
     },
@@ -131,6 +134,14 @@ export function registerIpc(window: BrowserWindow, services: Services): () => vo
     !window.isDestroyed() &&
     event.sender === window.webContents &&
     event.senderFrame?.parent === null;
+  ipcMain.handle(IpcChannel.tileCapture, (event, id) =>
+    invokedByShell(event) && isTileId(id) ? tiles.capture(id) : false,
+  );
+  ipcMain.handle(IpcChannel.tileDragSource, (event, url) =>
+    invokedByShell(event) && typeof url === 'string' && url.length <= 4096
+      ? tiles.dragSource(url)
+      : null,
+  );
   ipcMain.handle(IpcChannel.updateGet, (event) =>
     invokedByShell(event) ? updates.current() : { state: 'idle' },
   );
@@ -172,6 +183,8 @@ export function registerIpc(window: BrowserWindow, services: Services): () => vo
       ipcMain.removeListener(channel, handler);
     }
     ipcMain.removeHandler(IpcChannel.boardLoad);
+    ipcMain.removeHandler(IpcChannel.tileCapture);
+    ipcMain.removeHandler(IpcChannel.tileDragSource);
     for (const channel of [
       IpcChannel.spacesList,
       IpcChannel.spacesCreate,

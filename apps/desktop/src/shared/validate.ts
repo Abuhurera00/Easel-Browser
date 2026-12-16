@@ -30,6 +30,8 @@ export function isTileLayout(value: unknown): value is TileLayout {
     typeof layout.visible === 'boolean' &&
     isFiniteNumber(layout.zoomFactor) &&
     isFiniteNumber(layout.cornerRadius) &&
+    (layout.presented === undefined || typeof layout.presented === 'boolean') &&
+    (layout.mobile === undefined || typeof layout.mobile === 'boolean') &&
     typeof bounds === 'object' &&
     bounds !== null &&
     isFiniteNumber(bounds.x) &&

@@ -12,6 +12,8 @@ export default tseslint.config(
       '**/release/**',
       '**/coverage/**',
       '**/test-results/**',
+      // Local agent tooling (skills installed into the working copy), not part of Easel.
+      '.claude/**',
     ],
   },
   js.configs.recommended,

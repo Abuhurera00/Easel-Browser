@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { FindResult } from '../../shared/ipc';
+import { Icon } from './Icons';
 
 interface FindBarProps {
   result: FindResult | undefined;
@@ -57,7 +58,7 @@ export function FindBar({ result, onSearch, onClose }: FindBarProps) {
         aria-label="Previous match"
         title="Previous (Shift+Enter)"
       >
-        ↑
+        <Icon name="chevronUp" />
       </button>
       <button
         type="button"
@@ -69,7 +70,7 @@ export function FindBar({ result, onSearch, onClose }: FindBarProps) {
         aria-label="Next match"
         title="Next (Enter)"
       >
-        ↓
+        <Icon name="chevronDown" />
       </button>
       <button
         type="button"
@@ -80,7 +81,7 @@ export function FindBar({ result, onSearch, onClose }: FindBarProps) {
         aria-label="Close find"
         title="Close (Esc)"
       >
-        ×
+        <Icon name="close" />
       </button>
     </div>
   );

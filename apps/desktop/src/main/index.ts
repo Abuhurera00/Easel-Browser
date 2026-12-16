@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { app, BrowserWindow, Menu, screen, shell, type Rectangle } from 'electron';
+import { app, BrowserWindow, Menu, nativeTheme, screen, shell, type Rectangle } from 'electron';
 import { DEFAULT_CONFIG } from '../shared/ipc';
 import { registerIpc } from './ipc';
 import { DownloadManager, parseSavedDownloads } from './downloads';
@@ -7,7 +7,7 @@ import { PermissionBroker, type PermissionDecisions } from './permissions';
 import { registerSnapshotScheme, SnapshotFiles } from './snapshots';
 import { Store } from './store';
 import { TileManager, tileSession } from './tiles';
-import { Spaces } from './spaces';
+import { paintWindowChrome, Spaces, titleBarOverlay } from './spaces';
 import { Updates } from './updates';
 
 const isSmokeTest = process.env.EASEL_SMOKE_TEST === '1';
@@ -59,6 +59,12 @@ function createMainWindow(store: Store, snapshots: SnapshotFiles): BrowserWindow
     title: 'Easel',
     backgroundColor: spaces.background(),
     show: false,
+    // The shell draws its own title bar (spaces, search, zoom); the system draws only the window
+    // buttons: over the bar's right end on Windows and Linux, inset on macOS.
+    titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'hidden',
+    ...(process.platform === 'darwin'
+      ? { trafficLightPosition: { x: 14, y: 13 } }
+      : { titleBarOverlay: titleBarOverlay() }),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,
@@ -70,6 +76,11 @@ function createMainWindow(store: Store, snapshots: SnapshotFiles): BrowserWindow
       ],
     },
   });
+
+  // The system theme can change while the app runs ("System" setting).
+  const repaint = () => paintWindowChrome(window);
+  nativeTheme.on('updated', repaint);
+  window.once('closed', () => nativeTheme.off('updated', repaint));
 
   window.once('ready-to-show', () => {
     if (saved?.maximized) window.maximize();

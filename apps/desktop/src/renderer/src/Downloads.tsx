@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { DownloadItemInfo } from '../../shared/ipc';
+import { Icon } from './Icons';
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -118,13 +119,14 @@ export function Downloads({ open, onOpenChange }: DownloadsProps) {
       )}
       <button
         type="button"
-        className="downloads__button"
+        className="icon-button downloads__button"
         aria-label={`Downloads${active ? `, ${active} in progress` : ''}`}
         aria-expanded={open}
         title="Downloads"
         onClick={() => onOpenChange(!open)}
       >
-        ↓{active > 0 && <span className="downloads__badge">{active}</span>}
+        <Icon name="download" />
+        {active > 0 && <span className="downloads__badge">{active}</span>}
       </button>
     </div>
   );

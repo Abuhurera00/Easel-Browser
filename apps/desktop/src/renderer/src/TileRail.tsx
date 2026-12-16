@@ -1,3 +1,4 @@
+import { Icon } from './Icons';
 import { memo } from 'react';
 import type { Tile } from '@easel/canvas-core';
 import type { TilePageState } from '../../shared/ipc';
@@ -9,6 +10,8 @@ interface TileRailProps {
   pages: ReadonlyMap<string, TilePageState>;
   selectedIds: readonly string[];
   hibernated: ReadonlySet<string>;
+  /** The expanded tile, if any. */
+  expandedId: string | null;
   onFocus(id: string): void;
   onAdd(): void;
 }
@@ -22,11 +25,21 @@ function hostOf(url: string | undefined): string {
   }
 }
 
-/** Left rail: one button per tile, to jump to it from anywhere on the canvas. */
+/** First letter worth showing: of the title, else the host. */
+function initial(title: string, host: string): string {
+  const text = (title && title !== 'New tile' ? title : host).replace(/^www\./, '');
+  return text.match(/[\p{L}\p{N}]/u)?.[0]?.toUpperCase() ?? '·';
+}
+
+/**
+ * The tab column, floating at the left: one site icon per tile, to jump to it from anywhere on
+ * the canvas, and "+" for a new tile. Tiles from the same site are told apart by their tooltip
+ * and by the selection ring, which follows the tile in focus.
+ */
 export const TileRail = memo(function TileRail(props: TileRailProps) {
   const selected = new Set(props.selectedIds);
   return (
-    <nav className="rail" aria-label="Tiles">
+    <nav className="island rail" aria-label="Tiles">
       <div className="rail__list">
         {props.tiles.map((tile) => {
           const page = props.pages.get(tile.id);
@@ -36,6 +49,12 @@ export const TileRail = memo(function TileRail(props: TileRailProps) {
           const classes = ['rail__item'];
           if (selected.has(tile.id)) classes.push('rail__item--selected');
           if (props.hibernated.has(tile.id)) classes.push('rail__item--asleep');
+          if (page?.error) classes.push('rail__item--failed');
+          const letter = (
+            <span className="rail__letter" aria-hidden>
+              {initial(title, host)}
+            </span>
+          );
           return (
             <button
               key={tile.id}
@@ -43,22 +62,13 @@ export const TileRail = memo(function TileRail(props: TileRailProps) {
               className={classes.join(' ')}
               data-rail-for={tile.id}
               aria-label={host ? `${title}, ${host}` : title}
-              aria-current={selected.has(tile.id) ? 'true' : undefined}
+              aria-current={
+                props.expandedId === tile.id || selected.has(tile.id) ? 'true' : undefined
+              }
               title={host ? `${title}\n${host}` : title}
               onClick={() => props.onFocus(tile.id)}
             >
-              <Favicon
-                src={icon}
-                className="rail__icon"
-                fallback={
-                  <span className="rail__icon rail__icon--letter" aria-hidden>
-                    {(host || title)
-                      .replace(/^www\./, '')
-                      .charAt(0)
-                      .toUpperCase() || '·'}
-                  </span>
-                }
-              />
+              <Favicon src={icon} className="rail__icon" fallback={letter} />
               {page?.loading && <span className="rail__loading" aria-hidden />}
             </button>
           );
@@ -71,7 +81,7 @@ export const TileRail = memo(function TileRail(props: TileRailProps) {
         title="New tile (N)"
         onClick={props.onAdd}
       >
-        +
+        <Icon name="plus" size={15} />
       </button>
     </nav>
   );

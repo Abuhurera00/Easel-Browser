@@ -3,7 +3,9 @@ import { DatabaseSync } from 'node:sqlite';
 import {
   DEFAULT_BOARD_ID,
   isSpaceColor,
+  spaceIconOr,
   type SpaceColor,
+  type SpaceIcon,
   type SpaceInfo,
   type StoredBoard,
   type StoredTile,
@@ -65,6 +67,12 @@ const MIGRATIONS: string[] = [
   ALTER TABLE boards ADD COLUMN color TEXT NOT NULL DEFAULT 'cobalt';
   ALTER TABLE boards ADD COLUMN position INTEGER NOT NULL DEFAULT 0;
   `,
+  `
+  ALTER TABLE tiles ADD COLUMN view TEXT NOT NULL DEFAULT 'desktop';
+  `,
+  `
+  ALTER TABLE boards ADD COLUMN icon TEXT NOT NULL DEFAULT '';
+  `,
 ];
 
 /** Escape LIKE wildcards in user input. */
@@ -78,6 +86,7 @@ interface TileRow {
   url: string | null;
   parent_id: string | null;
   favicon_url: string | null;
+  view: string;
   x: number;
   y: number;
   width: number;
@@ -142,7 +151,7 @@ export class Store {
 
     const rows = this.db
       .prepare(
-        `SELECT id, title, url, parent_id, favicon_url, x, y, width, height
+        `SELECT id, title, url, parent_id, favicon_url, view, x, y, width, height
          FROM tiles WHERE board_id = ? ORDER BY position`,
       )
       .all(id) as unknown as TileRow[];
@@ -156,6 +165,7 @@ export class Store {
         url: row.url,
         parentId: row.parent_id,
         faviconUrl: row.favicon_url,
+        view: row.view === 'mobile' ? 'mobile' : 'desktop',
         x: row.x,
         y: row.y,
         width: row.width,
@@ -201,13 +211,13 @@ export class Store {
       }
 
       const upsert = this.db.prepare(
-        `INSERT INTO tiles (id, board_id, position, title, url, parent_id, favicon_url,
+        `INSERT INTO tiles (id, board_id, position, title, url, parent_id, favicon_url, view,
                             x, y, width, height, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET board_id = excluded.board_id,
            position = excluded.position, title = excluded.title, url = excluded.url,
            parent_id = excluded.parent_id, favicon_url = excluded.favicon_url,
-           x = excluded.x, y = excluded.y, width = excluded.width, height = excluded.height,
+           view = excluded.view, x = excluded.x, y = excluded.y, width = excluded.width, height = excluded.height,
            updated_at = excluded.updated_at`,
       );
       board.tiles.forEach((tile, position) => {
@@ -219,6 +229,7 @@ export class Store {
           tile.url,
           tile.parentId,
           tile.faviconUrl,
+          tile.view,
           tile.x,
           tile.y,
           tile.width,
@@ -256,12 +267,13 @@ export class Store {
         .run(DEFAULT_BOARD_ID, now, now);
     }
     const rows = this.db
-      .prepare('SELECT id, name, color FROM boards ORDER BY position, created_at, id')
-      .all() as { id: string; name: string; color: string }[];
-    return rows.map((row) => ({
+      .prepare('SELECT id, name, color, icon FROM boards ORDER BY position, created_at, id')
+      .all() as { id: string; name: string; color: string; icon: string }[];
+    return rows.map((row, position) => ({
       id: row.id,
       name: row.name,
       color: isSpaceColor(row.color) ? row.color : 'cobalt',
+      icon: spaceIconOr(row.icon, position),
     }));
   }
 
@@ -269,7 +281,7 @@ export class Store {
     return this.db.prepare('SELECT 1 FROM boards LIMIT 1').get() !== undefined;
   }
 
-  createSpace(name: string, color: SpaceColor): SpaceInfo {
+  createSpace(name: string, color: SpaceColor, icon: SpaceIcon): SpaceInfo {
     const id = randomUUID();
     const now = Date.now();
     const { next } = this.db
@@ -277,17 +289,23 @@ export class Store {
       .get() as { next: number };
     this.db
       .prepare(
-        `INSERT INTO boards (id, name, color, position, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO boards (id, name, color, icon, position, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
       )
-      .run(id, name, color, next, now, now);
-    return { id, name, color };
+      .run(id, name, color, icon, next, now, now);
+    return { id, name, color, icon };
   }
 
   renameSpace(id: string, name: string): void {
     this.db
       .prepare('UPDATE boards SET name = ?, updated_at = ? WHERE id = ?')
       .run(name, Date.now(), id);
+  }
+
+  setSpaceIcon(id: string, icon: SpaceIcon): void {
+    this.db
+      .prepare('UPDATE boards SET icon = ?, updated_at = ? WHERE id = ?')
+      .run(icon, Date.now(), id);
   }
 
   recolorSpace(id: string, color: SpaceColor): void {

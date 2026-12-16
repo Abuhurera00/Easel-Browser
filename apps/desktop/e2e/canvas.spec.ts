@@ -12,6 +12,12 @@ test('canvas: select, move, resize, add and delete tiles', async () => {
   const { app, page } = await launchApp();
   await expect(page.locator('.empty-hint')).toBeVisible();
 
+  // Zoom out so three new tiles fit the window side by side.
+  const zoomLabel = page.locator('.toolbar__zoom');
+  await page.keyboard.press('Control+-');
+  await page.keyboard.press('Control+-');
+  await expect(zoomLabel).toHaveText('64%');
+
   // Double-click empty canvas to create tiles.
   await page.mouse.dblclick(300, 220);
   await page.mouse.dblclick(900, 220);
@@ -48,7 +54,7 @@ test('canvas: select, move, resize, add and delete tiles', async () => {
   expect(resized.height).toBeGreaterThan(moved.height + 25);
 
   // Box-select everything.
-  await page.mouse.move(60, 5); // just right of the tile rail
+  await page.mouse.move(70, 50); // right of the tab column, below the window's drag area
   await page.mouse.down();
   await page.mouse.move(1275, 740, { steps: 8 });
   await page.mouse.up();
@@ -64,13 +70,12 @@ test('canvas: select, move, resize, add and delete tiles', async () => {
   await expect(page.locator('.tile')).toHaveCount(3);
 
   // Zoom in with Ctrl + wheel.
-  const zoomLabel = page.locator('.toolbar__zoom');
-  await expect(zoomLabel).toHaveText('100%');
+  await expect(zoomLabel).toHaveText('64%');
   await page.mouse.move(1200, 80);
   await page.keyboard.down('Control');
   await page.mouse.wheel(0, -300);
   await page.keyboard.up('Control');
-  await expect(zoomLabel).not.toHaveText('100%');
+  await expect(zoomLabel).not.toHaveText('64%');
 
   await page.screenshot({ path: resolve(appDir, 'test-results/canvas.png') });
   await app.close();

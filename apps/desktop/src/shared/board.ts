@@ -5,6 +5,8 @@ export interface StoredTile {
   url: string | null;
   parentId: string | null;
   faviconUrl: string | null;
+  /** Page layout: 'desktop' or 'mobile'. */
+  view: 'desktop' | 'mobile';
   x: number;
   y: number;
   width: number;
@@ -42,6 +44,35 @@ export interface SpaceInfo {
   id: string;
   name: string;
   color: SpaceColor;
+  /** The space's icon: one emoji from SPACE_ICONS, drawn by the system's emoji font. */
+  icon: SpaceIcon;
+}
+
+/** Icons a space can have. The first is Home's; new spaces take the next unused one. */
+export const SPACE_ICONS = [
+  '🏠',
+  '💼',
+  '📚',
+  '🎨',
+  '🧪',
+  '✈️',
+  '🎧',
+  '🛠️',
+  '🌱',
+  '🎬',
+  '🛒',
+  '💡',
+] as const;
+export type SpaceIcon = (typeof SPACE_ICONS)[number];
+
+export function isSpaceIcon(value: unknown): value is SpaceIcon {
+  return typeof value === 'string' && (SPACE_ICONS as readonly string[]).includes(value);
+}
+
+/** A space's icon, or a stand-in for spaces saved before icons existed. */
+export function spaceIconOr(value: unknown, position: number): SpaceIcon {
+  if (isSpaceIcon(value)) return value;
+  return SPACE_ICONS[position % SPACE_ICONS.length] ?? '🏠';
 }
 
 export const MAX_SPACE_NAME = 40;

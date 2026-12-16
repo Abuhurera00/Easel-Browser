@@ -12,13 +12,17 @@ const WHAT: Record<PermissionKind, string> = {
 export const PROMPT_WIDTH = 420;
 export const PROMPT_HEIGHT = 44;
 const PROMPT_GAP = 8;
+/** Prompts stay below the window's top strip (spaces, window buttons) and right of the tabs. */
+const PROMPT_MIN_X = 64;
+const PROMPT_MIN_Y = 56;
 
 /** Where each prompt is drawn: just above the tile that asked, stacked upwards. */
 function promptPosition(camera: Camera, tile: Tile, index: number): Rect {
   const origin = canvasToScreen(camera, tile);
+  const stacked = (PROMPT_HEIGHT + PROMPT_GAP) * index;
   return {
-    x: Math.max(PROMPT_GAP, origin.x),
-    y: Math.max(PROMPT_GAP, origin.y - 40 - (PROMPT_HEIGHT + PROMPT_GAP) * (index + 1)),
+    x: Math.max(PROMPT_MIN_X, origin.x),
+    y: Math.max(PROMPT_MIN_Y + stacked, origin.y - 40 - (PROMPT_HEIGHT + PROMPT_GAP) * (index + 1)),
     width: PROMPT_WIDTH,
     height: PROMPT_HEIGHT,
   };

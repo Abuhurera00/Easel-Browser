@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { MAX_SPACE_NAME, type SpaceInfo } from '../../shared/board';
+import { Icon } from './Icons';
 
 interface SpacesBarProps {
   spaces: readonly SpaceInfo[];
@@ -11,11 +12,14 @@ interface SpacesBarProps {
   onRename(id: string, name: string | null): void;
 }
 
-/** The spaces switcher in the bottom bar: one pill per space, plus "+". */
+/**
+ * The spaces switcher, floating at the top of the window: one icon per space; the active space
+ * also shows its name. Plus "+" for a new one.
+ */
 export function SpacesBar(props: SpacesBarProps) {
   const { spaces, activeId, renamingId } = props;
   return (
-    <div className="spaces" role="tablist" aria-label="Spaces">
+    <div className="island spaces" role="tablist" aria-label="Spaces">
       {spaces.map((space, index) =>
         space.id === renamingId ? (
           <RenameField
@@ -39,8 +43,12 @@ export function SpacesBar(props: SpacesBarProps) {
               props.onMenu(space.id);
             }}
           >
-            <span className={`space__dot space__dot--${space.color}`} aria-hidden />
-            <span className="space__name">{space.name}</span>
+            <span className="space__icon" aria-hidden>
+              {space.icon}
+            </span>
+            <span className={space.id === activeId ? 'space__name' : 'space__name sr-only'}>
+              {space.name}
+            </span>
           </button>
         ),
       )}
@@ -51,7 +59,7 @@ export function SpacesBar(props: SpacesBarProps) {
         title="New space"
         onClick={props.onCreate}
       >
-        +
+        <Icon name="plus" size={15} />
       </button>
     </div>
   );
@@ -80,7 +88,9 @@ function RenameField({ space, onDone }: { space: SpaceInfo; onDone(name: string 
 
   return (
     <span className="space space--active space--editing">
-      <span className={`space__dot space__dot--${space.color}`} aria-hidden />
+      <span className="space__icon" aria-hidden>
+        {space.icon}
+      </span>
       <input
         ref={ref}
         className="space__input"

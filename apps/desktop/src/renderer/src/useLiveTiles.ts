@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Dispatc
 import {
   canvasRectToScreen,
   coveredIds,
+  pageScale,
   rectsIntersect,
   TILE_BAR_HEIGHT,
   type BoardAction,
@@ -11,12 +12,20 @@ import {
   type Tile,
 } from '@easel/canvas-core';
 import type { TileLayout, TilePageState } from '../../shared/ipc';
+import { TILE_BORDER, TILE_RADIUS } from './presentation';
 
-/** Below this canvas zoom the live page is hidden; Chromium cannot zoom pages out further. */
+/** Below this page zoom the live page is hidden; Chromium cannot zoom pages out further. */
 export const MIN_LIVE_ZOOM = 0.25;
-const TILE_RADIUS = 12;
-const TILE_BORDER = 1;
 const HIBERNATE_CHECK_MS = 1_000;
+
+/** A tile shown expanded over the board, with its page at screen scale. */
+export interface PresentedPage {
+  id: string;
+  /** Page area in canvas-local screen pixels. */
+  bounds: Rect;
+  /** False while it is moving: the page waits behind its snapshot. */
+  visible: boolean;
+}
 
 /** The live-page area of a tile in canvas units: everything under the bar, inside the border. */
 export function pageRect(tile: Tile) {
@@ -45,16 +54,45 @@ export function computeLayouts(
   suspended = false,
   /** Screen areas showing shell UI (e.g. prompts); pages under them are hidden. */
   obstacles: readonly Rect[] = [],
+  /**
+   * An expanded tile. Its page is shown at screen scale over everything else; every other page
+   * is hidden (it would paint over it) but keeps its bounds and zoom, so nothing re-lays out.
+   */
+  presented: PresentedPage | null = null,
+  /** Pages kept hidden for now (arriving tiles, failed loads). */
+  hidden: ReadonlySet<string> = new Set(),
 ): TileLayout[] {
   const screenArea = { x: 0, y: 0, width: viewport.width, height: viewport.height };
   const covered = coveredIds(tiles, pageRect);
-  return tiles
+  const layouts = tiles
     .filter((tile) => tile.url)
-    .map((tile) => {
-      const bounds = canvasRectToScreen(camera, pageRect(tile));
+    .map((tile): TileLayout => {
+      const mobile = tile.view === 'mobile';
+      if (presented?.id === tile.id) {
+        return {
+          id: tile.id,
+          bounds: presented.bounds,
+          zoomFactor: pageScale(presented.bounds.width, tile.view),
+          cornerRadius: TILE_RADIUS - TILE_BORDER,
+          visible:
+            !suspended &&
+            presented.visible &&
+            !hidden.has(tile.id) &&
+            viewport.width > 0 &&
+            !obstacles.some((obstacle) => rectsIntersect(presented.bounds, obstacle)),
+          presented: true,
+          mobile,
+        };
+      }
+      const page = pageRect(tile);
+      const bounds = canvasRectToScreen(camera, page);
+      // Desktop pages lay out at laptop width and are scaled down into the tile.
+      const zoomFactor = camera.zoom * pageScale(page.width, tile.view);
       const visible =
         !suspended &&
-        camera.zoom >= MIN_LIVE_ZOOM &&
+        !presented &&
+        !hidden.has(tile.id) &&
+        zoomFactor >= MIN_LIVE_ZOOM &&
         viewport.width > 0 &&
         bounds.width > 0 &&
         bounds.height > 0 &&
@@ -64,11 +102,16 @@ export function computeLayouts(
       return {
         id: tile.id,
         bounds,
-        zoomFactor: camera.zoom,
+        zoomFactor,
         cornerRadius: (TILE_RADIUS - TILE_BORDER) * camera.zoom,
         visible,
+        mobile,
       };
     });
+  // The expanded page is drawn last, on top of every other page.
+  const top = layouts.findIndex((layout) => layout.presented);
+  if (top >= 0) layouts.push(...layouts.splice(top, 1));
+  return layouts;
 }
 
 export interface LiveTiles {
@@ -97,6 +140,13 @@ export function useLiveTiles(
   dispatch: Dispatch<BoardAction>,
   suspended = false,
   obstacles: readonly Rect[] = [],
+  presented: PresentedPage | null = null,
+  hidden: ReadonlySet<string> = new Set(),
+  /**
+   * The shell's floating controls. A page under one steps back behind its snapshot; a page with
+   * no snapshot yet stays live until it has one, so it never shows as a blank card.
+   */
+  islands: readonly Rect[] = [],
 ): LiveTiles {
   const api = window.easel.tiles;
   const { hibernateAfterMs, maxWarmTiles } = window.easel.config;
@@ -106,6 +156,8 @@ export function useLiveTiles(
   /** When each loaded-but-hidden tile was last visible. */
   const hiddenSince = useRef(new Map<string, number>());
   const lastLayout = useRef('');
+  /** The last layout sent had every page hidden. */
+  const sentHidden = useRef(false);
   const [pages, setPages] = useState<ReadonlyMap<string, TilePageState>>(new Map());
   const [snapshots, setSnapshots] = useState<ReadonlyMap<string, string>>(new Map());
   const [hibernated, setHibernated] = useState<ReadonlySet<string>>(new Set());
@@ -118,11 +170,33 @@ export function useLiveTiles(
   /** When each page view was made, to stop waiting on a page that loads too slowly. */
   const createdAt = useRef(new Map<string, number>());
 
+  // A page whose last load failed stays hidden: the tile shows the failure and a way to retry.
+  const failed = [...pages.values()].filter((page) => page.error).map((page) => page.id);
+  const keepHidden = failed.length > 0 ? new Set([...hidden, ...failed]) : hidden;
+
   // `wanted` says which pages should be live; `layouts` (sent to main) also keeps waking pages
-  // hidden behind their snapshots.
-  const wanted = computeLayouts(tiles, camera, viewport, suspended, obstacles);
+  // hidden behind their snapshots. `onBoard` ignores the expanded tile: pages hidden only
+  // because a tile is expanded over them stay awake.
+  const wanted = computeLayouts(
+    tiles,
+    camera,
+    viewport,
+    suspended,
+    obstacles,
+    presented,
+    keepHidden,
+  );
+  const onBoard = presented
+    ? new Set(
+        computeLayouts(tiles, camera, viewport, suspended, obstacles)
+          .filter((layout) => layout.visible)
+          .map((layout) => layout.id),
+      )
+    : null;
   const layouts = wanted.map((layout) =>
-    layout.visible && snapshots.has(layout.id) && !loadedOnce.has(layout.id)
+    layout.visible &&
+    snapshots.has(layout.id) &&
+    (!loadedOnce.has(layout.id) || islands.some((island) => rectsIntersect(layout.bounds, island)))
       ? { ...layout, visible: false }
       : layout,
   );
@@ -130,6 +204,7 @@ export function useLiveTiles(
   useLayoutEffect(() => {
     latest.current = { tiles, layouts };
   });
+  const awake = (layout: TileLayout) => layout.visible || (onBoard?.has(layout.id) ?? false);
 
   // Create views for pages that should be live; destroy views of removed tiles.
   useEffect(() => {
@@ -142,7 +217,7 @@ export function useLiveTiles(
       // A brand-new page loads right away; an unloaded one wakes up when it is visible again.
       if (!hibernated.has(tile.id) || visible.has(tile.id)) {
         created.current.add(tile.id);
-        api.create(tile.id, tile.url);
+        api.create(tile.id, tile.url, tile.view === 'mobile');
         createdAny = true;
         createdAt.current.set(tile.id, Date.now());
       }
@@ -168,12 +243,18 @@ export function useLiveTiles(
     const now = Date.now();
     for (const layout of layouts) {
       if (!created.current.has(layout.id)) continue;
-      if (layout.visible) hiddenSince.current.delete(layout.id);
+      if (awake(layout)) hiddenSince.current.delete(layout.id);
       else if (!hiddenSince.current.has(layout.id)) hiddenSince.current.set(layout.id, now);
     }
+    // While everything is hidden for a camera move or an overlay, pages wait behind their
+    // snapshots: re-zooming hidden pages every frame is wasted work. They get the final zoom
+    // and position once, when they are shown again.
+    const allHidden = layouts.every((layout) => !layout.visible);
+    if (suspended && allHidden && sentHidden.current) return;
     const serialized = JSON.stringify(layouts);
     if (serialized === lastLayout.current) return;
     lastLayout.current = serialized;
+    sentHidden.current = allHidden;
     api.layout(layouts);
   });
 

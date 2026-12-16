@@ -11,7 +11,11 @@ export type BoardAction =
   | { type: 'addTile'; tile: Tile }
   | { type: 'removeTiles'; ids: readonly string[] }
   | { type: 'setRects'; rects: Readonly<Record<string, Rect>> }
-  | { type: 'updateTile'; id: string; patch: Partial<Pick<Tile, 'title' | 'url' | 'faviconUrl'>> }
+  | {
+      type: 'updateTile';
+      id: string;
+      patch: Partial<Pick<Tile, 'title' | 'url' | 'faviconUrl' | 'view'>>;
+    }
   | { type: 'replaceBoard'; tiles: Tile[] }
   | { type: 'bringToFront'; ids: readonly string[] }
   | { type: 'select'; ids: readonly string[] }
@@ -65,6 +69,10 @@ export function boardReducer(state: BoardState, action: BoardAction): BoardState
       if (action.patch.title !== undefined) next.title = action.patch.title;
       if (action.patch.url !== undefined) next.url = action.patch.url;
       if (action.patch.faviconUrl !== undefined) next.faviconUrl = action.patch.faviconUrl;
+      if (action.patch.view !== undefined) {
+        if (action.patch.view === 'mobile') next.view = 'mobile';
+        else delete next.view;
+      }
       const tiles = [...state.tiles];
       tiles[index] = next;
       return { ...state, tiles };

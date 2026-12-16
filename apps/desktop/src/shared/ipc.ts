@@ -1,4 +1,4 @@
-import type { LoadedBoard, SpaceColor, SpaceInfo, StoredBoard } from './board';
+import type { LoadedBoard, SpaceColor, SpaceIcon, SpaceInfo, StoredBoard } from './board';
 import type { ShortcutAction } from './shortcuts';
 
 /** Screen-space bounds in CSS pixels, relative to the window's content area. */
@@ -17,6 +17,13 @@ export interface TileLayout {
   /** Corner radius of the page area in screen pixels. */
   cornerRadius: number;
   visible: boolean;
+  /**
+   * The tile is shown expanded over the canvas. Escape pressed inside its page restores it,
+   * so the main process needs to know.
+   */
+  presented?: boolean;
+  /** Mobile view: the page gets a phone user agent (switching reloads it). */
+  mobile?: boolean;
 }
 
 /** Live state of a tile's page, pushed from the main process. */
@@ -28,12 +35,19 @@ export interface TilePageState {
   loading: boolean;
   canGoBack: boolean;
   canGoForward: boolean;
+  /** Why the last main-frame load failed (Chromium's error name), or null. */
+  error: string | null;
 }
 
 /** A page asked to open a link in a new window; the renderer decides where the new tile goes. */
 export interface OpenTileRequest {
   parentId: string;
   url: string;
+  /**
+   * Opened in the background (Ctrl/Cmd-click, middle-click, "Open link in new tile"): the
+   * source tile keeps selection and keyboard focus.
+   */
+  background: boolean;
 }
 
 export type ZoomDirection = 'in' | 'out';
@@ -118,6 +132,9 @@ export const IpcChannel = {
   tileFindResult: 'tile:find-result',
   tileDevtools: 'tile:devtools',
   tileFocusPage: 'tile:focus-page',
+  tileCapture: 'tile:capture',
+  tileEscape: 'tile:escape',
+  tileDragSource: 'tile:drag-source',
   permissionRequest: 'permission:request',
   permissionReply: 'permission:reply',
   permissionSettled: 'permission:settled',
@@ -131,6 +148,7 @@ export const IpcChannel = {
   spacesCreate: 'spaces:create',
   spacesRename: 'spaces:rename',
   spacesRecolor: 'spaces:recolor',
+  spacesSetIcon: 'spaces:set-icon',
   spacesDelete: 'spaces:delete',
   spacesMenu: 'spaces:menu',
   spacesSetActive: 'spaces:set-active',
@@ -146,7 +164,7 @@ export type Unsubscribe = () => void;
 export interface TilesApi {
   /** Where the canvas is in the window; page views are clipped to it. */
   setArea(area: ViewBounds): void;
-  create(id: string, url: string): void;
+  create(id: string, url: string, mobile: boolean): void;
   destroy(id: string): void;
   navigate(id: string, url: string): void;
   goBack(id: string): void;
@@ -165,6 +183,15 @@ export interface TilesApi {
   toggleDevtools(id: string): void;
   /** Give keyboard focus back to a tile's page. */
   focusPage(id: string): void;
+  /**
+   * Take a snapshot of a visible page now. Resolves once the snapshot event has been sent (true)
+   * or when there was nothing to capture (false).
+   */
+  capture(id: string): Promise<boolean>;
+  /** Which tile a dropped link was dragged out of, if any. */
+  dragSource(url: string): Promise<string | null>;
+  /** Escape was pressed inside the page of an expanded tile. */
+  onEscape(listener: (id: string) => void): Unsubscribe;
   onShortcut(listener: (event: ShortcutEvent) => void): Unsubscribe;
 }
 
@@ -192,13 +219,14 @@ export interface UpdatesApi {
 }
 
 /** What the user picked in a space's menu. "delete" means they also confirmed it. */
-export type SpaceMenuChoice = 'rename' | 'delete' | { color: SpaceColor };
+export type SpaceMenuChoice = 'rename' | 'delete' | { color: SpaceColor } | { icon: SpaceIcon };
 
 export interface SpacesApi {
   list(): Promise<{ spaces: SpaceInfo[]; activeId: string }>;
   create(): Promise<SpaceInfo>;
   rename(id: string, name: string): void;
   recolor(id: string, color: SpaceColor): void;
+  setIcon(id: string, icon: SpaceIcon): void;
   /** Delete a space that is not the active one, with its tiles. */
   remove(id: string): Promise<boolean>;
   /** Show the space's menu (rename, colour, delete) at the pointer. */

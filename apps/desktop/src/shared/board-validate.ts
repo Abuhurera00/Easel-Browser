@@ -21,6 +21,7 @@ export function isStoredTile(value: unknown): value is StoredTile {
     optionalString(tile.url, 8192) &&
     (tile.parentId === null || isSafeTileId(tile.parentId)) &&
     optionalString(tile.faviconUrl, 8192) &&
+    (tile.view === 'desktop' || tile.view === 'mobile') &&
     finite(tile.x) &&
     finite(tile.y) &&
     finite(tile.width) &&

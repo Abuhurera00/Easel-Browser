@@ -40,7 +40,7 @@ const api: EaselApi = {
   },
   tiles: {
     setArea: (area) => ipcRenderer.send(IpcChannel.tilesArea, area),
-    create: (id, url) => ipcRenderer.send(IpcChannel.tileCreate, id, url),
+    create: (id, url, mobile) => ipcRenderer.send(IpcChannel.tileCreate, id, url, mobile),
     destroy: (id) => ipcRenderer.send(IpcChannel.tileDestroy, id),
     navigate: (id, url) => ipcRenderer.send(IpcChannel.tileNavigate, id, url),
     goBack: (id) => ipcRenderer.send(IpcChannel.tileBack, id),
@@ -57,6 +57,9 @@ const api: EaselApi = {
     onFindResult: (listener) => subscribe<FindResult>(IpcChannel.tileFindResult, listener),
     toggleDevtools: (id) => ipcRenderer.send(IpcChannel.tileDevtools, id),
     focusPage: (id) => ipcRenderer.send(IpcChannel.tileFocusPage, id),
+    capture: (id) => ipcRenderer.invoke(IpcChannel.tileCapture, id),
+    dragSource: (url) => ipcRenderer.invoke(IpcChannel.tileDragSource, url),
+    onEscape: (listener) => subscribe<string>(IpcChannel.tileEscape, listener),
     onShortcut: (listener) => subscribe<ShortcutEvent>(IpcChannel.shortcut, listener),
   },
   permissions: {
@@ -79,6 +82,7 @@ const api: EaselApi = {
     create: () => ipcRenderer.invoke(IpcChannel.spacesCreate),
     rename: (id, name) => ipcRenderer.send(IpcChannel.spacesRename, id, name),
     recolor: (id, color) => ipcRenderer.send(IpcChannel.spacesRecolor, id, color),
+    setIcon: (id, icon) => ipcRenderer.send(IpcChannel.spacesSetIcon, id, icon),
     remove: (id) => ipcRenderer.invoke(IpcChannel.spacesDelete, id),
     menu: (id) => ipcRenderer.invoke(IpcChannel.spacesMenu, id),
     setActive: (id) => ipcRenderer.send(IpcChannel.spacesSetActive, id),
