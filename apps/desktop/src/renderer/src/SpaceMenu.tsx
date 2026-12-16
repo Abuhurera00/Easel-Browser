@@ -1,6 +1,13 @@
 import { useEffect, useRef } from 'react';
-import { SPACE_ICONS, type SpaceIcon, type SpaceInfo } from '../../shared/board';
+import {
+  SPACE_COLORS,
+  SPACE_ICONS,
+  type SpaceColor,
+  type SpaceIcon,
+  type SpaceInfo,
+} from '../../shared/board';
 import { Icon } from './Icons';
+import { SPACE_ICON_LABELS, SpaceBadge } from './SpaceGlyph';
 
 export interface SpaceMenuAnchor {
   id: string;
@@ -14,6 +21,7 @@ interface SpaceMenuProps {
   anchor: SpaceMenuAnchor;
   canDelete: boolean;
   onIcon(icon: SpaceIcon): void;
+  onColor(color: SpaceColor): void;
   onRename(): void;
   onDelete(): void;
   onClose(): void;
@@ -21,7 +29,16 @@ interface SpaceMenuProps {
 
 const MENU_WIDTH = 248;
 
-/** A space's menu: pick its icon, rename it, delete it. Escape or a click outside closes it. */
+const COLOR_NAMES: Record<SpaceColor, string> = {
+  cobalt: 'Blue',
+  green: 'Green',
+  amber: 'Amber',
+  red: 'Red',
+  teal: 'Teal',
+  slate: 'Grey',
+};
+
+/** A space's menu: pick its colour and icon, rename it, delete it. Escape or a click outside closes it. */
 export function SpaceMenu({ space, anchor, canDelete, ...props }: SpaceMenuProps) {
   const ref = useRef<HTMLDivElement>(null);
   const { onClose } = props;
@@ -56,6 +73,21 @@ export function SpaceMenu({ space, anchor, canDelete, ...props }: SpaceMenuProps
         }
       }}
     >
+      <div className="popover__label">Colour</div>
+      <div className="space-menu__colors" role="radiogroup" aria-label="Space colour">
+        {SPACE_COLORS.map((color) => (
+          <button
+            key={color}
+            type="button"
+            role="radio"
+            aria-checked={space.color === color}
+            aria-label={COLOR_NAMES[color]}
+            title={COLOR_NAMES[color]}
+            className={`space-menu__color space-badge--${color}`}
+            onClick={() => props.onColor(color)}
+          />
+        ))}
+      </div>
       <div className="popover__label">Icon</div>
       <div className="space-menu__icons" role="radiogroup" aria-label="Space icon">
         {SPACE_ICONS.map((icon) => (
@@ -64,11 +96,12 @@ export function SpaceMenu({ space, anchor, canDelete, ...props }: SpaceMenuProps
             type="button"
             role="radio"
             aria-checked={space.icon === icon}
-            aria-label={icon}
+            aria-label={SPACE_ICON_LABELS[icon]}
+            title={SPACE_ICON_LABELS[icon]}
             className="space-menu__icon"
             onClick={() => props.onIcon(icon)}
           >
-            {icon}
+            <SpaceBadge icon={icon} color={space.color} size={26} />
           </button>
         ))}
       </div>

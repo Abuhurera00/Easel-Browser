@@ -75,7 +75,7 @@ export class Spaces {
     const icon =
       SPACE_ICONS.find((candidate) => !taken.has(candidate)) ??
       SPACE_ICONS[spaces.length % SPACE_ICONS.length] ??
-      '🏠';
+      'home';
     return this.store.createSpace(`Space ${n}`, color, icon);
   }
 

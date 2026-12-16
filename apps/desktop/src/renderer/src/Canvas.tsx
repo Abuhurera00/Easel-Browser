@@ -36,7 +36,7 @@ import {
   type ResizeHandle,
   type Tile,
 } from '@easel/canvas-core';
-import type { SpaceIcon, SpaceInfo, StoredBoard } from '../../shared/board';
+import type { SpaceColor, SpaceIcon, SpaceInfo, StoredBoard } from '../../shared/board';
 import type { FindResult, PermissionRequest } from '../../shared/ipc';
 import { matchShortcut, type ShortcutAction } from '../../shared/shortcuts';
 import { CommandPalette, type PaletteChoice } from './CommandPalette';
@@ -579,6 +579,11 @@ export function Canvas() {
   );
   const closeSpaceMenu = useCallback(() => setSpaceMenu(null), [setSpaceMenu]);
 
+  const setSpaceColor = useCallback((id: string, color: SpaceColor) => {
+    window.easel.spaces.recolor(id, color);
+    setSpaces((current) => current.map((space) => (space.id === id ? { ...space, color } : space)));
+  }, []);
+
   const setSpaceIcon = useCallback((id: string, icon: SpaceIcon) => {
     window.easel.spaces.setIcon(id, icon);
     setSpaces((current) => current.map((space) => (space.id === id ? { ...space, icon } : space)));
@@ -675,12 +680,15 @@ export function Canvas() {
       } else {
         const dx = (event.shiftKey ? event.deltaY : event.deltaX) * lineScale;
         const dy = (event.shiftKey ? 0 : event.deltaY) * lineScale;
+        // A scroll takes over from any camera glide still running (zoom to fit, leaving
+        // focus), which would otherwise carry on and undo it.
+        stopCamera();
         setCamera((current) => panBy(current, { x: -dx, y: -dy }));
       }
     };
     element.addEventListener('wheel', onWheel, { passive: false });
     return () => element.removeEventListener('wheel', onWheel);
-  }, [toLocal, glideZoomBy]);
+  }, [toLocal, glideZoomBy, stopCamera]);
 
   // Events from live pages.
   useEffect(() => {
@@ -1417,6 +1425,7 @@ export function Canvas() {
           anchor={spaceMenu}
           canDelete={spaces.length > 1}
           onIcon={(icon) => setSpaceIcon(menuSpace.id, icon)}
+          onColor={(color) => setSpaceColor(menuSpace.id, color)}
           onRename={() => {
             setSpaceMenu(null);
             setRenamingSpace(menuSpace.id);

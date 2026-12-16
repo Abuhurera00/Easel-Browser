@@ -17,7 +17,8 @@ A new look, and tiles that can show a site's phone layout.
 - Expand a tile to fill the window and restore it in place (Enter, or the button on the tile).
   Escape restores it, unless the page uses Escape itself, for example to close its own dialog.
 - Links dragged out of a page onto the canvas open as new tiles where they are dropped.
-- Each space has an icon. Right-click a space to pick one from 24, rename it or delete it.
+- Each space has its own mark: a line icon on a tile in the space's colour. Right-click a
+  space to pick its colour and one of 24 icons, rename it or delete it.
 - Hover a tab in the tab column or a space to close it with its ×; middle-click closes a tab.
 
 ### Changed
@@ -32,6 +33,7 @@ A new look, and tiles that can show a site's phone layout.
 
 ### Fixed
 
+- Scrolling while the camera is still gliding (zoom to fit, leaving focus) is no longer undone.
 - Pages no longer drift off their tiles when an address field near the window edge takes focus.
 
 ## [0.1.0] - 2026-12-15

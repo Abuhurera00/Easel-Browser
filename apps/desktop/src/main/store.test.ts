@@ -93,10 +93,10 @@ describe('Store', () => {
   it('manages spaces: list, create, rename, recolor, delete with their tiles', () => {
     const store = new Store(':memory:');
     expect(store.listSpaces()).toEqual([
-      { id: 'default', name: 'Home', color: 'cobalt', icon: '🏠' },
+      { id: 'default', name: 'Home', color: 'cobalt', icon: 'home' },
     ]);
 
-    const work = store.createSpace('Work', 'green', '💼');
+    const work = store.createSpace('Work', 'green', 'briefcase');
     store.renameSpace(work.id, 'Work stuff');
     store.recolorSpace(work.id, 'amber');
     expect(store.listSpaces().map((space) => [space.name, space.color])).toEqual([
@@ -128,7 +128,7 @@ describe('Store', () => {
     expect(store.listSpaces()).toHaveLength(1);
 
     // Deleting Home (the default space) keeps it deleted, even after a late save.
-    const other = store.createSpace('Other', 'teal', '📚');
+    const other = store.createSpace('Other', 'teal', 'book');
     store.deleteSpace('default');
     store.saveBoard({ id: 'default', name: 'Home', camera: { x: 0, y: 0, zoom: 1 }, tiles: [] });
     expect(store.listSpaces().map((space) => space.id)).toEqual([other.id]);

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { MAX_SPACE_NAME, type SpaceInfo } from '../../shared/board';
 import { Icon } from './Icons';
+import { SpaceBadge } from './SpaceGlyph';
 
 interface SpacesBarProps {
   spaces: readonly SpaceInfo[];
@@ -41,7 +42,7 @@ export function SpacesBar(props: SpacesBarProps) {
               role="tab"
               aria-selected={space.id === activeId}
               className={space.id === activeId ? 'space space--active' : 'space'}
-              title={`${index < 9 ? `${space.name} (Ctrl+${index + 1})` : space.name}\nDouble-click to rename, right-click to change its icon`}
+              title={`${index < 9 ? `${space.name} (Ctrl+${index + 1})` : space.name}\nDouble-click to rename, right-click to change its icon and colour`}
               onClick={() => props.onSwitch(space.id)}
               onDoubleClick={() => props.onRename(space.id, '')}
               onContextMenu={(event) => {
@@ -49,9 +50,7 @@ export function SpacesBar(props: SpacesBarProps) {
                 props.onMenu(space.id, event.currentTarget.getBoundingClientRect());
               }}
             >
-              <span className="space__icon" aria-hidden>
-                {space.icon}
-              </span>
+              <SpaceBadge icon={space.icon} color={space.color} />
               <span className={space.id === activeId ? 'space__name' : 'space__name sr-only'}>
                 {space.name}
               </span>
@@ -106,9 +105,7 @@ function RenameField({ space, onDone }: { space: SpaceInfo; onDone(name: string 
 
   return (
     <span className="space space--active space--editing">
-      <span className="space__icon" aria-hidden>
-        {space.icon}
-      </span>
+      <SpaceBadge icon={space.icon} color={space.color} />
       <input
         ref={ref}
         className="space__input"

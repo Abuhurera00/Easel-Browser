@@ -48,32 +48,35 @@ export interface SpaceInfo {
   icon: SpaceIcon;
 }
 
-/** Icons a space can have. The first is Home's; new spaces take the next unused one. */
+/**
+ * Icons a space can have: names of line glyphs the shell draws on a tile in the space's colour.
+ * The first is Home's; new spaces take the next unused one.
+ */
 export const SPACE_ICONS = [
-  '🏠',
-  '💼',
-  '📚',
-  '🎨',
-  '🧪',
-  '✈️',
-  '🎧',
-  '🛠️',
-  '🌱',
-  '🎬',
-  '🛒',
-  '💡',
-  '🎮',
-  '📷',
-  '🎵',
-  '🏋️',
-  '🍳',
-  '💰',
-  '📈',
-  '🧠',
-  '🌍',
-  '❤️',
-  '⭐',
-  '🚀',
+  'home',
+  'briefcase',
+  'book',
+  'school',
+  'palette',
+  'pen',
+  'code',
+  'terminal',
+  'music',
+  'headphones',
+  'camera',
+  'film',
+  'gamepad',
+  'dumbbell',
+  'utensils',
+  'coffee',
+  'bag',
+  'wallet',
+  'chart',
+  'globe',
+  'pin',
+  'heart',
+  'leaf',
+  'flask',
 ] as const;
 export type SpaceIcon = (typeof SPACE_ICONS)[number];
 
@@ -81,10 +84,39 @@ export function isSpaceIcon(value: unknown): value is SpaceIcon {
   return typeof value === 'string' && (SPACE_ICONS as readonly string[]).includes(value);
 }
 
+/** Emoji icons saved by 0.2.0 builds, mapped to the glyph closest in meaning. */
+const LEGACY_ICONS: Record<string, SpaceIcon> = {
+  '🏠': 'home',
+  '💼': 'briefcase',
+  '📚': 'book',
+  '🎨': 'palette',
+  '🧪': 'flask',
+  '✈️': 'globe',
+  '🎧': 'headphones',
+  '🛠️': 'code',
+  '🌱': 'leaf',
+  '🎬': 'film',
+  '🛒': 'bag',
+  '💡': 'pen',
+  '🎮': 'gamepad',
+  '📷': 'camera',
+  '🎵': 'music',
+  '🏋️': 'dumbbell',
+  '🍳': 'utensils',
+  '💰': 'wallet',
+  '📈': 'chart',
+  '🧠': 'school',
+  '🌍': 'globe',
+  '❤️': 'heart',
+  '⭐': 'heart',
+  '🚀': 'briefcase',
+};
+
 /** A space's icon, or a stand-in for spaces saved before icons existed. */
 export function spaceIconOr(value: unknown, position: number): SpaceIcon {
   if (isSpaceIcon(value)) return value;
-  return SPACE_ICONS[position % SPACE_ICONS.length] ?? '🏠';
+  if (typeof value === 'string' && LEGACY_ICONS[value]) return LEGACY_ICONS[value];
+  return SPACE_ICONS[position % SPACE_ICONS.length] ?? 'home';
 }
 
 export const MAX_SPACE_NAME = 40;

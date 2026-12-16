@@ -54,8 +54,10 @@ test('spaces: pick an icon, delete with the app dialog', async () => {
   await work.locator('.space').click({ button: 'right' });
   const menu = page.locator('.space-menu');
   await expect(menu).toBeVisible();
-  await menu.getByRole('radio', { name: '🚀' }).click();
-  await expect(work.locator('.space__icon')).toHaveText('🚀');
+  await menu.getByRole('radio', { name: 'Music' }).click();
+  await expect(menu.getByRole('radio', { name: 'Music' })).toHaveAttribute('aria-checked', 'true');
+  await menu.getByRole('radio', { name: 'Green' }).click();
+  await expect(work.locator('.space-badge')).toHaveClass(/space-badge--green/);
   await page.keyboard.press('Escape');
   await expect(menu).toHaveCount(0);
   // The choice is saved.
@@ -67,7 +69,7 @@ test('spaces: pick an icon, delete with the app dialog', async () => {
     ).easel;
     return (await easel.spaces.list()).spaces.map((space) => space.icon);
   });
-  expect(saved[1]).toBe('🚀');
+  expect(saved[1]).toBe('music');
 
   // Hover x asks first, in the app's dialog; Cancel keeps the space.
   await work.hover();
