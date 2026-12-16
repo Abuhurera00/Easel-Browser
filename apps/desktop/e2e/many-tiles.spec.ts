@@ -71,10 +71,29 @@ test('many tiles: snapshots, covering, trails, focus mode, hibernation', async (
     .toBeGreaterThan(0.85);
   await page.keyboard.press('Escape');
   await expect(zoomLabel).toHaveText(zoomBefore ?? '');
+  // The board ignores scrolling until the tile has gone back into place.
+  await expect(page.locator('.expanded-layer')).toHaveCount(0);
 
   // Pan everything far away: hidden pages are unloaded after the (shortened) timeout.
-  await page.mouse.move(1250, 60);
-  for (let i = 0; i < 10; i += 1) await page.mouse.wheel(0, 2000);
+  // Scroll events go straight to the canvas: a fixed screen point can land on a page or
+  // outside a smaller window (macOS runners), and this step is about hibernation, not input.
+  await page.locator('.canvas').evaluate((canvas) => {
+    for (let i = 0; i < 10; i += 1) {
+      canvas.dispatchEvent(
+        new (
+          canvas.ownerDocument.defaultView as unknown as {
+            WheelEvent: new (type: string, init: object) => Event;
+          }
+        ).WheelEvent('wheel', {
+          deltaY: 2000,
+          clientX: 20,
+          clientY: 20,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    }
+  });
   await expect.poll(async () => (await nativeViews(app)).length, { timeout: 10_000 }).toBe(0);
   expect(await stateOf(page, parentId)).toBe('hibernated');
 

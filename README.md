@@ -9,7 +9,7 @@ actually running.
 
 Not an AI browser. Fast, local-first, private and open source, so anyone can read the code and help improve it.
 
-![Easel: Wikipedia pages as tiles on a canvas, joined by link trails, zooming out and jumping to a tile with Ctrl+K](docs/media/demo.gif)
+![Easel: Wikipedia pages as tiles on a canvas joined by link trails, smooth zoom, a tile switched to mobile view, expand and restore, a new space given its colour and icon, Ctrl+K to jump to a tile, then dark mode](docs/media/demo.gif)
 
 > **Status:** v0.1, a first public preview. Expect rough edges, and please
 > [report what you find](https://github.com/Abuhurera00/Easel-Browser/issues).
