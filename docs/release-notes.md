@@ -1,4 +1,6 @@
-First public preview of Easel, a web browser on an infinite canvas.
+Easel 0.2.0: a new floating design, desktop and mobile views per tile, smooth zoom, expand
+and restore, links you can drag onto the canvas, and space icons. Easel is a web browser on an
+infinite canvas.
 
 **Download**
 
