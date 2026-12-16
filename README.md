@@ -11,8 +11,7 @@ Not an AI browser. Fast, local-first, private and open source, so anyone can rea
 
 ![Easel: Wikipedia pages as tiles on a canvas joined by link trails, smooth zoom, a tile switched to mobile view, expand and restore, a new space given its colour and icon, Ctrl+K to jump to a tile, then dark mode](docs/media/demo.gif)
 
-> **Status:** v0.2, an early preview. Windows is tested by hand; macOS and Linux builds pass
-> automated tests but have not been tried hands-on yet. Expect rough edges, and please
+> **Status:** v0.2, an early preview. Expect rough edges, and please
 > [report what you find](https://github.com/Abuhurera00/Easel-Browser/issues).
 
 ## Install
