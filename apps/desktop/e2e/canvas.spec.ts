@@ -1,6 +1,6 @@
 import { resolve } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
-import { appDir, launchApp } from './helpers';
+import { appDir, launchApp, mod } from './helpers';
 
 async function tileBox(page: Page, index: number) {
   const box = await page.locator('.tile').nth(index).boundingBox();
@@ -14,8 +14,8 @@ test('canvas: select, move, resize, add and delete tiles', async () => {
 
   // Zoom out so three new tiles fit the window side by side.
   const zoomLabel = page.locator('.toolbar__zoom');
-  await page.keyboard.press('Control+-');
-  await page.keyboard.press('Control+-');
+  await page.keyboard.press(`${mod}+-`);
+  await page.keyboard.press(`${mod}+-`);
   await expect(zoomLabel).toHaveText('64%');
 
   // Double-click empty canvas to create tiles.

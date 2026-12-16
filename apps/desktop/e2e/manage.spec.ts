@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { launchApp } from './helpers';
+import { launchApp, mod } from './helpers';
 import { startTestServer } from './test-server';
 
 let origin: string;
@@ -22,8 +22,8 @@ async function openTile(page: Page, x: number, y: number, path: string) {
 
 test('tabs close from the tab column on hover', async () => {
   const { app, page } = await launchApp();
-  await page.keyboard.press('Control+-');
-  await page.keyboard.press('Control+-');
+  await page.keyboard.press(`${mod}+-`);
+  await page.keyboard.press(`${mod}+-`);
   await openTile(page, 360, 300, '/one');
   await openTile(page, 920, 420, '/two');
   const entries = page.locator('.rail__entry');

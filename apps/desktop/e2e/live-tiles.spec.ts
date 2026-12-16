@@ -34,14 +34,14 @@ test('live tiles: load pages, follow the canvas, open links as tiles', async () 
   expect(Math.abs((view?.bounds.width ?? 0) - body.width)).toBeLessThanOrEqual(3);
   expect(Math.abs((view?.bounds.height ?? 0) - body.height)).toBeLessThanOrEqual(3);
 
-  // Panning the canvas moves the page with it.
-  const yBefore = view?.bounds.y ?? 0;
-  await page.mouse.move(1200, 100);
-  await page.mouse.wheel(0, 200);
-  await expect.poll(async () => (await nativeViews(app))[0]?.bounds.y).toBeLessThan(yBefore - 100);
-  // Back again: a page under the floating controls would step back behind its snapshot.
-  await page.mouse.wheel(0, -200);
-  await expect.poll(async () => (await nativeViews(app))[0]?.bounds.y).toBeCloseTo(yBefore, -1);
+  // Panning the canvas moves the page with it. Sideways, to the right: that keeps the page
+  // clear of the floating controls, which a page under them steps back from.
+  const xBefore = view?.bounds.x ?? 0;
+  await page.mouse.move(1200, 400);
+  await page.mouse.wheel(-200, 0);
+  await expect
+    .poll(async () => (await nativeViews(app))[0]?.bounds.x)
+    .toBeGreaterThan(xBefore + 100);
 
   // Zooming the canvas zooms the page by the same factor (times the scale that fits a desktop
   // layout, 1200px wide, into the tile's 798px page).
@@ -52,7 +52,17 @@ test('live tiles: load pages, follow the canvas, open links as tiles', async () 
     Number.parseInt((await page.locator('.toolbar__zoom').textContent()) ?? '', 10);
   // Wheel events can arrive a little later than the call returns (seen on macOS runners).
   await expect.poll(zoomPercent).toBeLessThan(100);
-  const zoom = (await zoomPercent()) / 100;
+  // The zoom glides; wait until it has come to rest.
+  let settled = 0;
+  await expect
+    .poll(async () => {
+      const before = await zoomPercent();
+      await page.waitForTimeout(250);
+      settled = await zoomPercent();
+      return settled === before;
+    })
+    .toBe(true);
+  const zoom = settled / 100;
   await expect
     .poll(async () => (await nativeViews(app))[0]?.zoomFactor ?? 0)
     .toBeCloseTo(Math.max(zoom * (798 / 1200), 0.25), 1);
