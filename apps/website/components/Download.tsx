@@ -1,6 +1,12 @@
 'use client';
 
-import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
+import {
+  useEffect,
+  useState,
+  useSyncExternalStore,
+  type CSSProperties,
+  type ReactNode,
+} from 'react';
 import {
   LATEST_RELEASE_API,
   REPO_URL,
@@ -45,9 +51,17 @@ const CARDS: Card[] = [
 ];
 
 export function Download({ release: built }: { release: Release }) {
-  // Pre-rendered without a system; the matching card lights up once the page knows it.
+  // Pre-rendered without a system; the highlight moves to it once the page knows it.
   const os = useSyncExternalStore(subscribe, detectOs, () => null);
   const [release, setRelease] = useState(built);
+  // The dark highlight sits on the visitor's system (Windows when it isn't known)
+  // and slides to whichever card the pointer or keyboard is on.
+  const [hovered, setHovered] = useState<number | null>(null);
+  const home = Math.max(
+    0,
+    CARDS.findIndex((card) => card.os === os),
+  );
+  const active = hovered ?? home;
 
   // Pick up a release that came out after this page was built.
   useEffect(() => {
@@ -66,26 +80,37 @@ export function Download({ release: built }: { release: Release }) {
 
   return (
     <div className="downloads">
-      <ul className="platforms" aria-label="Download Easel">
-        {CARDS.map((card) => {
-          const yours = card.os === os;
-          return (
-            <li key={card.os} className={yours ? 'is-yours' : undefined}>
-              <a
-                className={`platform platform--${card.os}`}
-                href={release.downloads[card.platform]}
-                aria-label={`Download Easel for ${card.name}, ${card.detail}`}
-              >
-                <span className="platform__mark">{card.mark}</span>
-                <span className="platform__text">
-                  <span className="platform__name">{card.name}</span>
-                  <span className="platform__detail">{card.detail}</span>
-                </span>
-                <ArrowGlyph />
-              </a>
-            </li>
-          );
-        })}
+      <ul
+        className="platforms"
+        aria-label="Download Easel"
+        style={{ '--active': active } as CSSProperties}
+        onPointerLeave={() => setHovered(null)}
+        onBlur={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setHovered(null);
+        }}
+      >
+        <li className="platforms__highlight" aria-hidden="true" />
+        {CARDS.map((card, index) => (
+          <li
+            key={card.os}
+            className={index === active ? 'is-active' : undefined}
+            onPointerEnter={() => setHovered(index)}
+            onFocus={() => setHovered(index)}
+          >
+            <a
+              className={`platform platform--${card.os}`}
+              href={release.downloads[card.platform]}
+              aria-label={`Download Easel for ${card.name}, ${card.detail}`}
+            >
+              <span className="platform__mark">{card.mark}</span>
+              <span className="platform__text">
+                <span className="platform__name">{card.name}</span>
+                <span className="platform__detail">{card.detail}</span>
+              </span>
+              <ArrowGlyph />
+            </a>
+          </li>
+        ))}
       </ul>
       <p className="downloads__more">
         {release.version && <span>Version {release.version}</span>}
