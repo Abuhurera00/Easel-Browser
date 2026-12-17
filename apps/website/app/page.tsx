@@ -1,6 +1,7 @@
 import { Demo } from '../components/Demo';
 import { Download, GitHubGlyph } from '../components/Download';
-import { REPO_URL, latestRelease } from '../lib/release';
+import { REPO_URL } from '../lib/release';
+import { latestRelease } from '../lib/release-build';
 
 const base = process.env.NEXT_PUBLIC_BASE_PATH ?? '';
 

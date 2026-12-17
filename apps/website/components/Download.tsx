@@ -1,69 +1,110 @@
 'use client';
 
-import { useSyncExternalStore } from 'react';
-import { REPO_URL, type Platform, type Release } from '../lib/release';
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
+import {
+  LATEST_RELEASE_API,
+  REPO_URL,
+  parseRelease,
+  type Platform,
+  type Release,
+} from '../lib/release';
+import { AppleMark, LinuxMark, WindowsMark } from './PlatformMarks';
 
 type Os = 'windows' | 'mac' | 'linux';
 
-function detectOs(): Os {
+function detectOs(): Os | null {
   const nav = navigator as Navigator & { userAgentData?: { platform?: string } };
-  const name = (nav.userAgentData?.platform ?? nav.userAgent).toLowerCase();
+  const name = (nav.userAgentData?.platform || nav.userAgent).toLowerCase();
+  if (/iphone|ipad|android/.test(name)) return null;
   if (name.includes('mac')) return 'mac';
-  if (name.includes('linux') && !name.includes('android')) return 'linux';
-  return 'windows';
+  if (name.includes('linux') || name.includes('x11')) return 'linux';
+  if (name.includes('win')) return 'windows';
+  return null;
 }
 
-const noop = () => () => {};
+const subscribe = () => () => {};
 
-const PRIMARY: Record<Os, { label: string; platform: Platform }> = {
-  windows: { label: 'Download for Windows', platform: 'windows' },
-  mac: { label: 'Download for Mac', platform: 'mac-arm' },
-  linux: { label: 'Download for Linux', platform: 'linux' },
-};
+interface Card {
+  os: Os;
+  platform: Platform;
+  name: string;
+  detail: string;
+  mark: ReactNode;
+}
 
-const OTHERS: { platform: Platform; label: string }[] = [
-  { platform: 'windows', label: 'Windows' },
-  { platform: 'mac-arm', label: 'Mac with Apple silicon' },
-  { platform: 'mac-intel', label: 'Mac with Intel' },
-  { platform: 'linux', label: 'Linux' },
+const CARDS: Card[] = [
+  {
+    os: 'windows',
+    platform: 'windows',
+    name: 'Windows',
+    detail: '64-bit installer',
+    mark: <WindowsMark />,
+  },
+  { os: 'mac', platform: 'mac-arm', name: 'macOS', detail: 'Apple silicon', mark: <AppleMark /> },
+  { os: 'linux', platform: 'linux', name: 'Linux', detail: 'AppImage', mark: <LinuxMark /> },
 ];
 
-export function Download({ release }: { release: Release }) {
-  // The page is pre-rendered, so it starts with Windows and switches once it knows the system.
-  const os = useSyncExternalStore(noop, detectOs, () => 'windows' as Os);
-  const primary = PRIMARY[os];
+export function Download({ release: built }: { release: Release }) {
+  // Pre-rendered without a system; the matching card lights up once the page knows it.
+  const os = useSyncExternalStore(subscribe, detectOs, () => null);
+  const [release, setRelease] = useState(built);
+
+  // Pick up a release that came out after this page was built.
+  useEffect(() => {
+    let cancelled = false;
+    fetch(LATEST_RELEASE_API, { headers: { Accept: 'application/vnd.github+json' } })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((json) => {
+        const latest = json ? parseRelease(json) : null;
+        if (!cancelled && latest && latest.version !== built.version) setRelease(latest);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [built.version]);
 
   return (
-    <div className="action">
-      <div className="buttons">
-        <a className="primary" href={release.downloads[primary.platform]}>
-          <DownloadGlyph />
-          {primary.label}
-        </a>
-        <a className="secondary" href={REPO_URL}>
-          <GitHubGlyph />
-          View on GitHub
-        </a>
-      </div>
-      <p className="others">
-        {release.version ? `Version ${release.version} for ` : 'Also for '}
-        {OTHERS.map((item, index) => (
-          <span key={item.platform}>
-            {index > 0 && (index === OTHERS.length - 1 ? ' and ' : ', ')}
-            <a href={release.downloads[item.platform]}>{item.label}</a>
-          </span>
-        ))}
-        .
+    <div className="downloads">
+      <ul className="platforms" aria-label="Download Easel">
+        {CARDS.map((card) => {
+          const yours = card.os === os;
+          return (
+            <li key={card.os} className={yours ? 'is-yours' : undefined}>
+              <a
+                className={`platform platform--${card.os}`}
+                href={release.downloads[card.platform]}
+                aria-label={`Download Easel for ${card.name}, ${card.detail}`}
+              >
+                <span className="platform__mark">{card.mark}</span>
+                <span className="platform__text">
+                  <span className="platform__name">{card.name}</span>
+                  <span className="platform__detail">{card.detail}</span>
+                </span>
+                <ArrowGlyph />
+              </a>
+            </li>
+          );
+        })}
+      </ul>
+      <p className="downloads__more">
+        {release.version && <span>Version {release.version}</span>}
+        <span>
+          Mac with Intel? <a href={release.downloads['mac-intel']}>Get the Intel build</a>
+        </span>
+        <span>
+          <a href={REPO_URL}>Source on GitHub</a>
+        </span>
       </p>
     </div>
   );
 }
 
-function DownloadGlyph() {
+function ArrowGlyph() {
   return (
-    <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+    <svg className="platform__arrow" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
       <path
-        d="M8 2.5v8m0 0L4.75 7.25M8 10.5l3.25-3.25M3 13.5h10"
+        d="M8 2.75v8.5m0 0L4.5 7.75M8 11.25l3.5-3.5M3.5 13.75h9"
         fill="none"
         stroke="currentColor"
         strokeWidth="1.6"

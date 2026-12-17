@@ -97,7 +97,7 @@ pnpm --filter @easel/website dev     # run the website locally
 
 ```
 apps/desktop          Electron app (main process, preload, React renderer)
-apps/website          The website (Next.js, static export to GitHub Pages)
+apps/website          The website (Next.js static export, hosted on Netlify)
 packages/canvas-core  Camera math, hit-testing, layout (pure TypeScript)
 docs/adr              Architecture decision records
 docs/releasing.md     How releases are built and published

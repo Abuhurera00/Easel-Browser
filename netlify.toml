@@ -1,0 +1,33 @@
+# Netlify builds the website (apps/website) from the repository root.
+# Connect the repository in Netlify; these settings are picked up on their own.
+
+[build]
+  command = "pnpm --filter @easel/website build"
+  publish = "apps/website/out"
+  # Skip the build when nothing the website uses has changed.
+  ignore = "git diff --quiet $CACHED_COMMIT_REF $COMMIT_REF -- apps/website netlify.toml pnpm-lock.yaml"
+
+[build.environment]
+  NODE_VERSION = "22"
+  # The site is a plain static export, so Netlify's Next.js runtime isn't needed.
+  NETLIFY_NEXT_PLUGIN_SKIP = "true"
+  # The desktop app shares the workspace; its Electron binary isn't needed here.
+  ELECTRON_SKIP_BINARY_DOWNLOAD = "1"
+  PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD = "1"
+
+
+[[headers]]
+  for = "/_next/static/*"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+
+[[headers]]
+  for = "/media/*"
+  [headers.values]
+    Cache-Control = "public, max-age=604800"
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "strict-origin-when-cross-origin"

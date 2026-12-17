@@ -9,8 +9,8 @@ const title = 'Easel, the browser on an infinite canvas';
 const description =
   'Easel is a free, open-source web browser built on an infinite canvas. Open sites as tiles, follow links as trails and zoom out to see everything. For Windows, macOS and Linux.';
 const base = process.env.NEXT_PUBLIC_BASE_PATH ?? '';
-// Where the site is hosted; used for share images. Set SITE_URL when that changes.
-const siteUrl = process.env.SITE_URL ?? 'https://abuhurera00.github.io';
+// Where the site is hosted, for share images. Netlify sets URL; SITE_URL overrides it.
+const siteUrl = process.env.SITE_URL ?? process.env.URL ?? 'https://easel-browser.netlify.app';
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),

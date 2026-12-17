@@ -104,88 +104,159 @@ h2 {
   text-wrap: balance;
 }
 
-.action {
-  margin-top: 28px;
+.downloads {
+  margin-top: 30px;
   display: flex;
   flex-direction: column;
   align-items: center;
+  width: 100%;
 }
 
-.buttons {
+.platforms {
+  display: grid;
+  grid-template-columns: repeat(3, 200px);
+  gap: 10px;
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  border-radius: 22px;
+  background: rgb(255 255 255 / 0.55);
+  box-shadow:
+    inset 0 0 0 1px rgb(0 0 0 / 0.05),
+    0 1px 2px rgb(0 0 0 / 0.03),
+    0 12px 32px rgb(0 0 0 / 0.06);
+  backdrop-filter: blur(16px);
+}
+
+.platform {
+  position: relative;
   display: flex;
-  gap: 12px;
-}
-
-.primary,
-.secondary {
-  display: inline-flex;
   align-items: center;
-  justify-content: center;
-  gap: 8px;
-  min-height: 48px;
-  padding: 12px 22px;
-  border-radius: 14px;
-  font-size: 0.9375rem;
-  font-weight: 500;
-  letter-spacing: -0.01em;
+  gap: 12px;
+  height: 64px;
+  padding: 0 16px;
+  border-radius: 16px;
+  color: var(--ink);
+  text-align: left;
   text-decoration: none;
+  background: #fff;
+  box-shadow:
+    0 0 0 1px rgb(0 0 0 / 0.06),
+    0 1px 2px rgb(0 0 0 / 0.04);
   transition:
     transform 160ms ease,
     box-shadow 160ms ease,
     background-color 160ms ease;
 }
 
-.primary {
-  color: #fff;
-  background: linear-gradient(rgb(255 255 255 / 0.12), rgb(255 255 255 / 0)), #1d1d20;
+.platform:hover {
+  transform: translateY(-2px);
   box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.14),
-    0 0 0 0.75px rgb(0 0 0 / 0.6),
-    0 2px 4px rgb(0 0 0 / 0.16),
-    0 10px 20px rgb(0 0 0 / 0.1);
+    0 0 0 1px rgb(0 0 0 / 0.08),
+    0 8px 20px rgb(0 0 0 / 0.08);
 }
 
-.secondary {
-  color: var(--ink);
-  background: rgb(255 255 255 / 0.85);
-  box-shadow:
-    0 0 0 1px var(--rule),
-    0 2px 6px rgb(0 0 0 / 0.04);
-}
-
-.primary:hover,
-.secondary:hover {
-  transform: translateY(-1px);
-}
-
-.primary:hover {
-  background-color: #2a2a2e;
-}
-
-.secondary:hover {
-  background: #fff;
-}
-
-.primary:active,
-.secondary:active {
+.platform:active {
   transform: translateY(0) scale(0.98);
 }
 
-.others {
-  margin-top: 14px;
+.platform__mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: #f4f4f2;
+}
+
+.platform--windows .platform__mark {
+  color: #0078d4;
+}
+
+.platform--mac .platform__mark,
+.platform--linux .platform__mark {
+  color: #111;
+}
+
+.platform__text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.25;
+}
+
+.platform__name {
+  font-size: 0.9375rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.platform__detail {
+  font-size: 0.75rem;
+  color: var(--ink-muted);
+}
+
+.platform__arrow {
+  margin-left: auto;
+  color: var(--ink-muted);
+  opacity: 0;
+  transform: translateY(-3px);
+  transition:
+    opacity 160ms ease,
+    transform 160ms ease;
+}
+
+.platform:hover .platform__arrow,
+.platform:focus-visible .platform__arrow,
+.is-yours .platform__arrow {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+/* The visitor's own system: the filled, dark card. */
+.is-yours .platform {
+  color: #fff;
+  background: linear-gradient(rgb(255 255 255 / 0.1), rgb(255 255 255 / 0)), #1d1d20;
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.12),
+    0 0 0 0.75px rgb(0 0 0 / 0.7),
+    0 2px 4px rgb(0 0 0 / 0.16),
+    0 10px 22px rgb(0 0 0 / 0.14);
+}
+
+.is-yours .platform:hover {
+  background-color: #2a2a2e;
+}
+
+.is-yours .platform__mark {
+  color: #fff;
+  background: rgb(255 255 255 / 0.12);
+}
+
+.is-yours .platform__detail,
+.is-yours .platform__arrow {
+  color: rgb(255 255 255 / 0.7);
+}
+
+.downloads__more {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px 18px;
+  margin-top: 16px;
   font-size: 0.8125rem;
   line-height: 1.6;
   color: var(--ink-muted);
-  text-wrap: balance;
 }
 
-.others a {
+.downloads__more a {
   color: var(--ink-soft);
   text-underline-offset: 0.18em;
   text-decoration-color: rgb(0 0 0 / 0.25);
 }
 
-.others a:hover {
+.downloads__more a:hover {
   color: var(--ink);
   text-decoration-color: currentColor;
 }
@@ -310,18 +381,24 @@ h2 {
   color: var(--ink);
 }
 
+@media (max-width: 720px) {
+  .platforms {
+    grid-template-columns: 1fr;
+    width: min(100%, 360px);
+  }
+
+  /* The visitor's own system goes first. */
+  .is-yours {
+    order: -1;
+  }
+}
+
 @media (max-width: 560px) {
   .hero {
     padding-top: 48px;
   }
 
-  .buttons {
-    flex-direction: column;
-    width: 100%;
-  }
-
-  .primary,
-  .secondary {
+  .platforms {
     width: 100%;
   }
 
